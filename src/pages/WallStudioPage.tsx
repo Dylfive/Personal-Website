@@ -28,6 +28,7 @@ import WallCanvas from '../components/wall-studio/WallCanvas';
 import CustomizationDrawer from '../components/wall-studio/CustomizationDrawer';
 import PixelAlbumBin from '../components/wall-studio/PixelAlbumBin';
 import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
+import BackToDashboard from '../components/BackToDashboard';
 
 export default function WallStudioPage() {
   const { user } = useAuth();
@@ -369,6 +370,7 @@ export default function WallStudioPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <BackToDashboard variant="pixel" pixelTheme={theme} />
           <button
             onClick={() =>
               handleChangeCustomization({ pixelateAlbums: !studio.customization.pixelateAlbums })

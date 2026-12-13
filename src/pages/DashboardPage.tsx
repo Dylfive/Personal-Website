@@ -1,16 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, type Variants } from 'framer-motion';
 import {
   Library, LayoutGrid, Plus, Users,
   Palette, User, Pencil, Check, X,
-  ChevronRight, Mail, Disc3,
+  ChevronRight, Mail, Disc3, FlaskConical, Star, Music, Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import ThemePicker from '../components/ThemePicker';
+import DashboardStudioShowcase from '../components/DashboardStudioShowcase';
 import { getUserAlbums } from '../lib/albumStore';
-import { validateNickname } from '../lib/profileStore';
+import { getUserProfile, setUserBioAndAccent, validateNickname } from '../lib/profileStore';
+import {
+  DEFAULT_DASHBOARD_STUDIO,
+  loadDashboardStudioRemote,
+  saveDashboardStudioLocal,
+  saveDashboardStudioRemote,
+  type DashboardStudioState,
+} from '../lib/dashboardStudioStore';
+import type { AlbumEntry } from '../types/album';
 
 // ─── Staggered card animation helper ─────────────────────────────────────────
 const cardVariants: Variants = {
@@ -27,7 +36,15 @@ export default function DashboardPage() {
   const { user, nickname, saveNickname } = useAuth();
   const { siteTheme } = useTheme();
 
-  const [albumCount, setAlbumCount] = useState<number | null>(null);
+  const [albums, setAlbums] = useState<AlbumEntry[]>([]);
+  const [studio, setStudio] = useState<DashboardStudioState>(DEFAULT_DASHBOARD_STUDIO);
+  const studioHydratedRef = useRef(false);
+
+  // Bio editing (C1)
+  const [bio, setBio] = useState('');
+  const [editingBio, setEditingBio] = useState(false);
+  const [bioInput, setBioInput] = useState('');
+  const [bioSaving, setBioSaving] = useState(false);
 
   // Nickname editing
   const [editingNickname, setEditingNickname] = useState(false);
@@ -35,13 +52,75 @@ export default function DashboardPage() {
   const [nickError, setNickError] = useState<string | null>(null);
   const [nickSaving, setNickSaving] = useState(false);
 
-  // Load album count on mount
+  // Load albums, profile bio, and dashboard studio state on mount
   useEffect(() => {
     if (!user?.id) return;
-    getUserAlbums(user.id)
-      .then((albums) => setAlbumCount(albums.length))
+    let cancelled = false;
+    studioHydratedRef.current = false;
+
+    Promise.all([getUserAlbums(user.id), getUserProfile(user.id)])
+      .then(async ([fetchedAlbums, profile]) => {
+        if (cancelled) return;
+        const visible = fetchedAlbums.filter((a) => !a.IsHidden);
+        setAlbums(visible);
+        const loadedBio = profile?.bio ?? '';
+        setBio(loadedBio);
+        setBioInput(loadedBio);
+        const loadedStudio = await loadDashboardStudioRemote(user.id, visible);
+        if (!cancelled) {
+          setStudio(loadedStudio);
+          studioHydratedRef.current = true;
+        }
+      })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [user?.id]);
+
+  // Persist dashboard studio state locally + remote (debounced)
+  useEffect(() => {
+    if (!user?.id || !studioHydratedRef.current) return;
+    saveDashboardStudioLocal(user.id, studio);
+    const timer = window.setTimeout(() => {
+      void saveDashboardStudioRemote(user.id, studio);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [studio, user?.id]);
+
+  const albumCount = albums.length;
+
+  // Quick Stats Strip (B6)
+  const quickStats = useMemo(() => {
+    if (albums.length === 0) {
+      return { avgRating: '—', topGenre: '—', topAlbum: '—' };
+    }
+    const avg = (albums.reduce((s, a) => s + a.Rating, 0) / albums.length).toFixed(1);
+    const genreCounts: Record<string, number> = {};
+    albums.forEach((a) => {
+      const g = a.Genre?.split(',')[0]?.trim();
+      if (g) genreCounts[g] = (genreCounts[g] || 0) + 1;
+    });
+    const topGenre = Object.entries(genreCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '—';
+    const topAlbum = [...albums].sort((a, b) => b.Rating - a.Rating)[0];
+    return {
+      avgRating: avg,
+      topGenre,
+      topAlbum: topAlbum ? String(topAlbum.Album) : '—',
+    };
+  }, [albums]);
+
+  const handleBioSave = async () => {
+    if (!user?.id) return;
+    setBioSaving(true);
+    const trimmed = bioInput.trim().slice(0, 140);
+    await setUserBioAndAccent(user.id, trimmed);
+    setBio(trimmed);
+    setBioInput(trimmed);
+    setBioSaving(false);
+    setEditingBio(false);
+  };
 
   // Sync nick input when nickname loads from auth context
   useEffect(() => {
@@ -97,6 +176,14 @@ export default function DashboardPage() {
       description: 'Log a new album to your collection',
       path: '/add',
       featured: true,
+    },
+    {
+      id: 'wall-studio',
+      icon: <FlaskConical className="w-7 h-7" />,
+      title: 'Wall Studio',
+      description: 'Full pixel-art canvas, stickers & 3D crate',
+      path: '/wall-studio',
+      featured: false,
     },
     {
       id: 'leaderboard',
@@ -163,19 +250,60 @@ export default function DashboardPage() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.3, duration: 0.5 }}
-            className="text-white/50 text-base max-w-sm leading-relaxed"
+            className="text-white/50 text-base max-w-md leading-relaxed"
           >
-            Your music universe at a glance.
-            {albumCount !== null && albumCount > 0 && (
+            {bio ? (
+              <span className="italic text-white/75">&ldquo;{bio}&rdquo;</span>
+            ) : (
               <>
-                {' '}
-                <span className="text-white/70 font-semibold">
-                  {albumCount} album{albumCount !== 1 ? 's' : ''} and counting.
-                </span>
+                Your music universe at a glance.
+                {albumCount > 0 && (
+                  <>
+                    {' '}
+                    <span className="text-white/70 font-semibold">
+                      {albumCount} album{albumCount !== 1 ? 's' : ''} and counting.
+                    </span>
+                  </>
+                )}
               </>
             )}
           </motion.p>
+
+          {/* B6: Quick Stats Strip */}
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.35, duration: 0.45 }}
+            className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full max-w-2xl"
+          >
+            {[
+              { icon: <Disc3 className="w-3.5 h-3.5" />, label: 'Albums', value: String(albumCount) },
+              { icon: <Star className="w-3.5 h-3.5" />, label: 'Avg Rating', value: quickStats.avgRating },
+              { icon: <Music className="w-3.5 h-3.5" />, label: 'Top Genre', value: quickStats.topGenre },
+              { icon: <Sparkles className="w-3.5 h-3.5" />, label: 'Top Pick', value: quickStats.topAlbum },
+            ].map((st) => (
+              <div
+                key={st.label}
+                className="glass-panel rounded-xl border border-white/10 px-3 py-2.5 text-left"
+              >
+                <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-white/40 font-bold">
+                  <span style={{ color: siteTheme.primary }}>{st.icon}</span>
+                  <span>{st.label}</span>
+                </div>
+                <p className="text-sm font-bold text-white truncate mt-0.5">{st.value}</p>
+              </div>
+            ))}
+          </motion.div>
         </motion.section>
+
+        {/* ── Interactive Studio Showcase (B1–B5) ── */}
+        <DashboardStudioShowcase
+          albums={albums}
+          studio={studio}
+          accentPrimary={siteTheme.primary}
+          accentSecondary={siteTheme.secondary}
+          onChangeStudio={setStudio}
+        />
 
         {/* ── Quick Actions ── */}
         <section className="mb-12">
@@ -346,6 +474,73 @@ export default function DashboardPage() {
                         }}
                         className="p-1.5 rounded-md text-white/30 hover:text-[color:var(--accent-primary)] hover:bg-white/5 transition-all"
                         title="Edit nickname"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Wall Bio / Tagline (C1) */}
+                <div>
+                  <p className="text-[10px] uppercase tracking-widest text-white/30 font-bold mb-1.5">
+                    Wall Bio / Tagline
+                  </p>
+                  {editingBio ? (
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={bioInput}
+                          onChange={(e) => setBioInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void handleBioSave();
+                            if (e.key === 'Escape') {
+                              setEditingBio(false);
+                              setBioInput(bio);
+                            }
+                          }}
+                          className="flex-1 bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-[color:var(--accent-primary)] transition-colors"
+                          placeholder="e.g. Late night shoegaze & 90s jazz rap"
+                          autoFocus
+                          maxLength={140}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleBioSave()}
+                          disabled={bioSaving}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-all disabled:opacity-50 flex items-center justify-center cursor-pointer"
+                          style={{ background: 'var(--accent-primary)' }}
+                          title="Save bio"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBio(false);
+                            setBioInput(bio);
+                          }}
+                          className="px-3 py-1.5 border border-white/20 hover:bg-white/5 text-white/60 rounded-lg text-xs transition-all cursor-pointer"
+                          title="Cancel"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-white/75 line-clamp-2">
+                        {bio || <span className="text-white/35 italic">Add a short bio shown on your wall</span>}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBio(true);
+                          setBioInput(bio);
+                        }}
+                        className="p-1.5 rounded-md text-white/30 hover:text-[color:var(--accent-primary)] hover:bg-white/5 transition-all cursor-pointer shrink-0"
+                        title="Edit bio"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>

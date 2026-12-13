@@ -5,6 +5,7 @@ import {
   Trophy, Disc3, Search, ArrowUpDown, BarChart2
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import BackToDashboard from '../components/BackToDashboard';
 import type { AlbumEntry } from '../types/album';
 import rawAlbumData from '../data/Album-Data.json';
 
@@ -444,6 +445,9 @@ export default function OwnerWallPage() {
       <div className="absolute top-0 left-1/4 w-[600px] h-[500px] bg-[color:var(--accent-primary)]/[0.04] rounded-full blur-[140px] pointer-events-none" />
 
       <div className="container mx-auto relative z-10 max-w-6xl">
+        <div className="mb-4">
+          <BackToDashboard />
+        </div>
         {/* Hero Header: Experiment tag removed, renamed header to Album Wall */}
         <div className="text-center mb-10">
           <h1 className="text-4xl sm:text-5xl font-serif font-black mb-3">

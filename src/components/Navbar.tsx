@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Menu, X, LogOut, Disc3, Music, Users, LayoutGrid, Sparkles, FileText, FlaskConical } from 'lucide-react';
+import { Menu, X, LogOut, Disc3, Music, Users, LayoutGrid, Sparkles, FileText, FlaskConical, LayoutDashboard, Search } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 
@@ -82,28 +82,30 @@ const Navbar = () => {
 
         {/* ── Desktop Nav ── */}
         <div className="hidden md:flex items-center gap-5">
-
-          {/* Dylan's List */}
-          <Link
-            to="/wall"
-            className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
-              location.pathname === '/wall' ? 'text-[color:var(--accent-primary)]' : 'text-white/50'
-            }`}
-          >
-            <Music className="w-4 h-4" />
-            Dylan's List
-          </Link>
+          {!user && (
+            <Link
+              to="/wall"
+              className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
+                location.pathname === '/wall' ? 'text-[color:var(--accent-primary)]' : 'text-white/50'
+              }`}
+            >
+              <Music className="w-4 h-4" />
+              Dylan's List
+            </Link>
+          )}
 
           {/* Dylan's Wall — public, links to Dylan's wall grid */}
-          <Link
-            to={dylanWallPath}
-            className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
-              isDylanWall ? 'text-[color:var(--accent-primary)]' : 'text-white/50'
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-            Dylan's Wall
-          </Link>
+          {!isDylanWall && (
+            <Link
+              to={dylanWallPath}
+              className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
+                isDylanWall ? 'text-[color:var(--accent-primary)]' : 'text-white/50'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4" />
+              Dylan's Wall
+            </Link>
+          )}
 
           {/* Resume */}
           <Link
@@ -118,6 +120,17 @@ const Navbar = () => {
 
           {user ? (
             <div className="flex items-center gap-4 pl-4 border-l border-white/10">
+              {/* Dashboard */}
+              <Link
+                to="/dashboard"
+                className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
+                  location.pathname === '/dashboard' ? 'text-[color:var(--accent-primary)]' : 'text-white/60'
+                }`}
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                Dashboard
+              </Link>
+
               {/* My Collection */}
               <Link
                 to="/intake"
@@ -126,7 +139,7 @@ const Navbar = () => {
                 }`}
               >
                 <Sparkles className="w-4 h-4" />
-                My Collection
+                Collection
               </Link>
 
               {/* My Wall */}
@@ -140,18 +153,7 @@ const Navbar = () => {
                 My Wall
               </Link>
 
-              {/* Wall Studio (Experimental) */}
-              <Link
-                to="/wall-studio"
-                className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
-                  location.pathname === '/wall-studio' ? 'text-[color:var(--accent-primary)]' : 'text-white/50'
-                }`}
-              >
-                <FlaskConical className="w-4 h-4" />
-                Wall Studio
-              </Link>
-
-              {/* Other Walls (leaderboard) */}
+              {/* Other Walls */}
               <Link
                 to="/leaderboard"
                 className={`flex items-center gap-1.5 text-sm font-medium transition-colors hover:text-white ${
@@ -159,22 +161,34 @@ const Navbar = () => {
                 }`}
               >
                 <Users className="w-4 h-4" />
-                Other Users
+                Explore
               </Link>
 
-              {/* User chip */}
+              {/* Quick Jump (⌘K) */}
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('albumwall:open-command-palette'))}
+                title="Quick Jump (Ctrl+K / ⌘K)"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-xs text-white/50 hover:text-white transition-all cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <kbd className="text-[10px] font-mono text-white/40">⌘K</kbd>
+              </button>
+
+              {/* User chip -> links to Dashboard */}
               <div className="flex items-center gap-2">
-                <div
-                  title={displayName}
-                  className="w-8 h-8 rounded-full border border-white/20 bg-white/10 flex items-center justify-center text-[color:var(--accent-primary)] text-sm font-bold"
+                <Link
+                  to="/dashboard"
+                  title={`${displayName} — Go to Dashboard`}
+                  className="w-8 h-8 rounded-full border border-white/20 bg-white/10 hover:border-[color:var(--accent-primary)]/60 flex items-center justify-center text-[color:var(--accent-primary)] text-sm font-bold transition-colors"
                 >
                   {avatarLetter}
-                </div>
+                </Link>
                 <button
                   id="sign-out-btn"
                   onClick={handleSignOut}
                   title="Sign out"
-                  className="text-white/30 hover:text-red-400 transition-colors"
+                  className="text-white/30 hover:text-red-400 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -183,12 +197,13 @@ const Navbar = () => {
           ) : (
             !isLoginPage && (
               <Link to="/login">
-                <button className="text-sm font-medium px-5 py-2 rounded-full border border-white/20 text-[color:var(--accent-primary)] hover:bg-white/10 transition-all duration-200">
+                <button className="text-sm font-medium px-5 py-2 rounded-full border border-white/20 text-[color:var(--accent-primary)] hover:bg-white/10 transition-all duration-200 cursor-pointer">
                   Sign In
                 </button>
               </Link>
             )
-          )}        </div>
+          )}
+        </div>
 
         {/* ── Mobile Toggle ── */}
         <button
@@ -241,6 +256,16 @@ const Navbar = () => {
             {user ? (
               <>
                 <Link
+                  to="/dashboard"
+                  className={`flex items-center gap-2 text-base font-medium transition-colors ${
+                    location.pathname === '/dashboard'
+                      ? 'text-[color:var(--accent-primary)]'
+                      : 'text-white/80 hover:text-[color:var(--accent-primary)]'
+                  }`}
+                >
+                  <LayoutDashboard className="w-5 h-5" /> Dashboard
+                </Link>
+                <Link
                   to="/intake"
                   className="flex items-center gap-2 text-base font-medium text-white/70 hover:text-[color:var(--accent-primary)] transition-colors"
                 >
@@ -268,6 +293,16 @@ const Navbar = () => {
                 >
                   <Users className="w-5 h-5" /> Other Users
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    window.dispatchEvent(new CustomEvent('albumwall:open-command-palette'));
+                  }}
+                  className="flex items-center gap-2 text-base font-medium text-white/70 hover:text-[color:var(--accent-primary)] transition-colors text-left"
+                >
+                  <Search className="w-5 h-5" /> Quick Jump
+                </button>
                 <div className="pt-4 border-t border-white/[0.06] flex items-center justify-between">
                   <span className="text-white/40 text-sm truncate max-w-[200px]">
                     {nickname ? `@${nickname}` : user.email}

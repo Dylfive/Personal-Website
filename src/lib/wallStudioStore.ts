@@ -156,7 +156,7 @@ function storageKey(userId?: string): string {
   return `wall_studio_v1_${userId || 'guest'}`;
 }
 
-function normalizeWallStudioState(
+export function normalizeWallStudioState(
   parsed: Partial<WallStudioState>,
   albums: AlbumEntry[]
 ): WallStudioState {

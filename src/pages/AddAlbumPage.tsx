@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Pencil } from 'lucide-react';
 import AlbumIntakeForm from '../components/intake/AlbumIntakeForm';
+import BackToDashboard from '../components/BackToDashboard';
 import type { AlbumEntry } from '../types/album';
 
 export default function AddAlbumPage() {
@@ -34,15 +35,16 @@ export default function AddAlbumPage() {
       <div className="container mx-auto relative z-10 max-w-6xl flex flex-col items-center">
 
         {/* Back breadcrumb */}
-        <div className="w-full max-w-2xl mb-6">
+        <div className="w-full max-w-2xl mb-6 flex items-center justify-between gap-3 flex-wrap">
           <button
             id="back-to-collection-btn"
             onClick={() => navigate('/intake')}
-            className="flex items-center gap-2 text-sm text-white/40 hover:text-white/80 transition-colors group"
+            className="flex items-center gap-2 text-sm text-white/40 hover:text-white/80 transition-colors group cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform duration-200" />
             My Collection
           </button>
+          <BackToDashboard />
         </div>
 
         {/* Header */}

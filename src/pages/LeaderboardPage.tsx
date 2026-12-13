@@ -7,6 +7,7 @@ import {
 import { getLeaderboardData } from '../lib/profileStore';
 import type { LeaderboardEntry } from '../lib/profileStore';
 import UserProfileModal from '../components/UserProfileModal';
+import BackToDashboard from '../components/BackToDashboard';
 import { useAuth } from '../contexts/AuthContext';
 
 type SortKey = 'albumCount' | 'avgRatingDesc' | 'avgRatingAsc' | 'bestAlbum' | 'newest' | 'oldest';
@@ -224,6 +225,9 @@ export default function LeaderboardPage() {
       <div className="absolute bottom-1/4 -left-20 w-96 h-96 bg-accent-slate/[0.07] rounded-full blur-[120px] pointer-events-none" />
 
       <div className="container mx-auto relative z-10 max-w-3xl">
+        <div className="mb-4">
+          <BackToDashboard />
+        </div>
         {/* Header */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-accent-amber/10 border border-accent-amber/20 mb-4">

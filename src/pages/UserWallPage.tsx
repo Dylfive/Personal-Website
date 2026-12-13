@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Star, Calendar, Music, Search,
   X, ArrowLeft, AlignLeft, Trophy, Palette, Loader2, Pencil, SlidersHorizontal, RotateCcw,
+  LayoutGrid, FlaskConical,
 } from 'lucide-react';
 import { getUserAlbumsForProfile, getUserProfile } from '../lib/profileStore';
 import { supabase } from '../lib/supabase';
@@ -12,6 +13,10 @@ import type { AlbumEntry } from '../types/album';
 import type { UserProfile } from '../lib/profileStore';
 import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
 import RecommendationsPanel from '../components/RecommendationsPanel';
+import BackToDashboard from '../components/BackToDashboard';
+import StudioWallPreview from '../components/StudioWallPreview';
+import { normalizeWallStudioState } from '../lib/wallStudioStore';
+import type { WallStudioState } from '../types/wallStudio';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function generateGradient(seed: string): string {
@@ -466,6 +471,8 @@ export default function UserWallPage() {
   const extractionStarted = useRef(false);
   const [prefs, setPrefs] = useState<WallViewPrefs>(loadWallPrefs);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [studioPreview, setStudioPreview] = useState<WallStudioState | null>(null);
+  const [viewMode, setViewMode] = useState<'grid' | 'studio'>('grid');
 
   const saveRemotePrefs = async (next: WallViewPrefs) => {
     if (!user?.id) return;
@@ -532,12 +539,34 @@ export default function UserWallPage() {
         setLoading(false);
         return;
       }
-      const [prof, cols] = await Promise.all([
+      const [prof, cols, studioRes] = await Promise.all([
         getUserProfile(userId),
         getUserAlbumsForProfile(userId, false),
+        supabase
+          .from('user_profiles')
+          .select('wall_studio')
+          .eq('user_id', userId)
+          .single()
+          .then((res) => res, () => ({ data: null, error: true })),
       ]);
       setProfile(prof);
       setAlbums(cols);
+      if (
+        studioRes &&
+        'data' in studioRes &&
+        studioRes.data &&
+        typeof (studioRes.data as { wall_studio?: unknown }).wall_studio === 'object' &&
+        (studioRes.data as { wall_studio?: unknown }).wall_studio !== null
+      ) {
+        setStudioPreview(
+          normalizeWallStudioState(
+            (studioRes.data as { wall_studio: Partial<WallStudioState> }).wall_studio,
+            cols
+          )
+        );
+      } else {
+        setStudioPreview(null);
+      }
       setLoading(false);
     }
     load();
@@ -602,12 +631,15 @@ export default function UserWallPage() {
     <div className="container mx-auto max-w-6xl px-6 py-10">
       {/* Header */}
       <div className="mb-8">
-        <Link
-          to="/leaderboard"
-          className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors mb-4"
-        >
-          <ArrowLeft className="w-4 h-4" /> Back to Other Users
-        </Link>
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+          <Link
+            to="/leaderboard"
+            className="inline-flex items-center gap-1.5 text-sm text-white/50 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back to Other Users
+          </Link>
+          <BackToDashboard />
+        </div>
 
         <div className="text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-white/10 bg-white/5 mb-4">
@@ -622,6 +654,39 @@ export default function UserWallPage() {
             {albums.length} albums rated
             {albums.length > 0 ? ` · ${avgRating.toFixed(1)} average rating` : ''} by @{displayName}.
           </p>
+          {profile?.bio && (
+            <p className="text-white/65 text-sm italic max-w-md mx-auto mt-2">
+              &ldquo;{profile.bio}&rdquo;
+            </p>
+          )}
+          {studioPreview && (studioPreview.items.length > 0 || studioPreview.stickers.length > 0) && (
+            <div className="mt-4 inline-flex items-center gap-1 p-1 rounded-full border border-white/10 bg-white/[0.04]">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-[color:var(--accent-primary)] text-white shadow'
+                    : 'text-white/55 hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Grid View
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('studio')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  viewMode === 'studio'
+                    ? 'bg-[color:var(--accent-primary)] text-white shadow'
+                    : 'text-white/55 hover:text-white'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                Studio Wall
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -904,8 +969,19 @@ export default function UserWallPage() {
         </AnimatePresence>
       </div>
 
-      {/* Wall Grid */}
-      {sorted.length === 0 ? (
+      {/* Studio Wall View (C2) or Wall Grid */}
+      {viewMode === 'studio' && studioPreview ? (
+        <StudioWallPreview
+          studio={studioPreview}
+          albums={albums}
+          onSelectAlbum={(album) => {
+            const idx = sorted.findIndex(
+              (a) => String(a.Album) === String(album.Album) && a.Artist === album.Artist
+            );
+            setSelectedIdx(idx >= 0 ? idx : 0);
+          }}
+        />
+      ) : sorted.length === 0 ? (
         <div className="glass-panel rounded-3xl border border-white/10 py-20 text-center">
           <Search className="w-10 h-10 text-white/15 mx-auto mb-3" />
           <p className="text-white/35 text-sm">

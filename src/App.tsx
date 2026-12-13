@@ -1,8 +1,10 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { motion } from 'framer-motion';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import Navbar from './components/Navbar';
+import CommandPalette from './components/CommandPalette';
 import NicknameModal from './components/NicknameModal';
 import LoadingFallback from './components/LoadingFallback';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -28,6 +30,7 @@ const WallStudioPage = lazy(() => import('./pages/WallStudioPage'));
  */
 function AppShell() {
   const { user, nickname, nicknameLoading } = useAuth();
+  const location = useLocation();
 
   // Show nickname modal once auth + nickname state is resolved,
   // user is logged in, and they have no nickname yet.
@@ -36,12 +39,19 @@ function AppShell() {
   return (
     <div className="min-h-screen bg-background text-foreground selection:text-white">
       <Navbar />
+      <CommandPalette />
 
       {showNicknameModal && <NicknameModal />}
 
       <ErrorBoundary>
         <Suspense fallback={<LoadingFallback />}>
-          <Routes>
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+          >
+            <Routes>
             {/* Root — public landing page */}
             <Route path="/" element={<LandingPage />} />
 
@@ -67,7 +77,8 @@ function AppShell() {
 
             {/* Catch-all → home */}
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </motion.div>
         </Suspense>
       </ErrorBoundary>
     </div>

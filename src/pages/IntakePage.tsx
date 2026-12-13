@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import MusicDashboard from '../components/MusicDashboard';
+import BackToDashboard from '../components/BackToDashboard';
 import type { AlbumEntry } from '../types/album';
 
 /**
@@ -21,6 +22,9 @@ export default function IntakePage() {
       <div className="absolute bottom-1/4 -left-20 w-96 h-96 bg-neon-cyan/10 rounded-full blur-[120px] pointer-events-none" />
 
       <div className="container mx-auto relative z-10 max-w-6xl">
+        <div className="mb-5">
+          <BackToDashboard />
+        </div>
         <MusicDashboard
           onAddAlbumClick={() => navigate('/add')}
           onEditAlbum={handleEditAlbum}
