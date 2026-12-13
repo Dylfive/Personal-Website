@@ -16,9 +16,14 @@ import {
   Pencil,
   ChevronLeft,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import type { AlbumEntry } from '../types/album';
-import { fetchAlbumTracks, type ItunesTrackPreview } from '../lib/itunes';
+import {
+  fetchAlbumTracksWithSource,
+  type ItunesTrackPreview,
+  type TrackSource,
+} from '../lib/itunes';
 import {
   getSavedMutePref,
   getSavedVolumePref,
@@ -105,8 +110,15 @@ export default function AlbumDetailModal({
   const [volume, setVolume] = useState<number>(() => getSavedVolumePref());
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(30);
+  const [preferredSource, setPreferredSource] = useState<TrackSource | undefined>(undefined);
+  const [activeSource, setActiveSource] = useState<TrackSource | 'none'>('none');
 
   const activeTrack = tracks[activeTrackIndex] ?? null;
+
+  // Reset source override when switching to a different album
+  useEffect(() => {
+    setPreferredSource(undefined);
+  }, [album]);
 
   // Keyboard shortcuts: Escape to close, ArrowLeft/ArrowRight to navigate
   useEffect(() => {
@@ -145,15 +157,17 @@ export default function AlbumDetailModal({
     const controller = new AbortController();
     setLoadingTracks(true);
 
-    fetchAlbumTracks(
+    fetchAlbumTracksWithSource(
       String(album.Album),
       album.Artist,
       album.AppleMusicLink,
+      preferredSource,
       controller.signal
     )
-      .then((result) => {
+      .then(({ tracks: result, source }) => {
         if (controller.signal.aborted) return;
         setLoadingTracks(false);
+        setActiveSource(source);
         if (result.length === 0) {
           setTracksUnavailable(true);
           return;
@@ -168,6 +182,7 @@ export default function AlbumDetailModal({
       .catch(() => {
         if (controller.signal.aborted) return;
         setLoadingTracks(false);
+        setActiveSource('none');
         setTracksUnavailable(true);
       });
 
@@ -177,7 +192,21 @@ export default function AlbumDetailModal({
         audioRef.current.pause();
       }
     };
-  }, [album]);
+  }, [album, preferredSource]);
+
+  const SOURCE_ORDER: TrackSource[] = ['itunes', 'deezer', 'musicbrainz'];
+  const SOURCE_LABELS: Record<TrackSource | 'none', string> = {
+    itunes: 'iTunes',
+    deezer: 'Deezer',
+    musicbrainz: 'MusicBrainz',
+    none: 'No match',
+  };
+
+  const handleCycleSource = () => {
+    const current = preferredSource ?? (activeSource !== 'none' ? activeSource : 'itunes');
+    const nextIdx = (SOURCE_ORDER.indexOf(current) + 1) % SOURCE_ORDER.length;
+    setPreferredSource(SOURCE_ORDER[nextIdx]);
+  };
 
   // Auto-play whenever the active track changes
   useEffect(() => {
@@ -482,15 +511,25 @@ export default function AlbumDetailModal({
                   )}
                 </div>
 
-                {/* Full Tracklist (click any track to preview) */}
-                {tracks.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-white/10">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-white/45">
-                        Tracklist ({tracks.length})
-                      </span>
-                      <span className="text-[10px] text-white/35">Click any track to preview</span>
-                    </div>
+                {/* Full Tracklist + Source Switcher */}
+                <div className="mt-3 pt-2.5 border-t border-white/10">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/45">
+                      {tracks.length > 0 ? `Tracklist (${tracks.length})` : 'Tracklist'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCycleSource}
+                      disabled={loadingTracks}
+                      title="Wrong songs? Click to cycle between iTunes, Deezer, and MusicBrainz"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-white/75 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-2.5 h-2.5 ${loadingTracks ? 'animate-spin' : ''}`} />
+                      <span>DB: {SOURCE_LABELS[preferredSource ?? activeSource]}</span>
+                    </button>
+                  </div>
+
+                  {tracks.length > 0 && (
                     <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
                       {tracks.map((t, idx) => {
                         const isCurrent = idx === activeTrackIndex;
@@ -526,8 +565,8 @@ export default function AlbumDetailModal({
                         );
                       })}
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               <ViewingPlatformButtons

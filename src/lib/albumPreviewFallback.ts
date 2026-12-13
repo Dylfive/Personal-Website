@@ -211,17 +211,33 @@ export async function fetchMusicBrainzTracklist(
     const searchData = await searchRes.json();
     const groups: Array<{
       id: string;
+      title?: string;
       'primary-type'?: string;
       'secondary-types'?: string[];
+      'artist-credit'?: Array<{ name?: string; artist?: { name?: string } }>;
     }> = searchData['release-groups'] || [];
     if (groups.length === 0) return [];
 
-    const targetGroup =
-      groups.find(
-        (rg) =>
+    const scoredGroups = groups
+      .map((rg) => {
+        const rgArtist = (rg['artist-credit'] ?? [])
+          .map((ac) => ac.name || ac.artist?.name || '')
+          .join(' ')
+          .trim();
+        let s = scoreCandidate(rg.title ?? '', rgArtist, albumName, artistName, 6);
+        if (
           rg['primary-type'] === 'Album' &&
           (!rg['secondary-types'] || rg['secondary-types'].length === 0)
-      ) ?? groups[0];
+        ) {
+          s += 15;
+        }
+        return { rg, score: s };
+      })
+      .filter((x) => x.score >= 40)
+      .sort((a, b) => b.score - a.score);
+
+    if (scoredGroups.length === 0) return [];
+    const targetGroup = scoredGroups[0].rg;
 
     const releasesRes = await fetch(
       `https://musicbrainz.org/ws/2/release/?release-group=${targetGroup.id}&inc=recordings&fmt=json`,

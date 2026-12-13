@@ -189,7 +189,14 @@ export interface ItunesTrackPreview {
   collectionId: number;
 }
 
-const albumTracksCache = new Map<string, ItunesTrackPreview[]>();
+export type TrackSource = 'itunes' | 'deezer' | 'musicbrainz';
+
+export interface TrackLookupResult {
+  tracks: ItunesTrackPreview[];
+  source: TrackSource | 'none';
+}
+
+const albumTracksCache = new Map<string, TrackLookupResult>();
 
 function extractCollectionIdFromAppleMusicUrl(url?: string): number | null {
   if (!url) return null;
@@ -351,21 +358,12 @@ async function lookupCollectionTracks(
   return { collection, tracks };
 }
 
-/**
- * Fetches all tracks (with 30-second iTunes preview URLs where available) for an album,
- * sorted by disc number then track number. Validates AppleMusicLink releases and falls
- * back to scored iTunes album search if the link is missing, stale, or mismatched.
- */
-export async function fetchAlbumTracks(
+async function fetchItunesOnlyTracks(
   albumName: string,
   artistName: string,
   appleMusicLink?: string,
   signal?: AbortSignal
 ): Promise<ItunesTrackPreview[]> {
-  const cacheKey = `${albumName.trim().toLowerCase()}::${artistName.trim().toLowerCase()}`;
-  const cached = albumTracksCache.get(cacheKey);
-  if (cached) return cached;
-
   // 1. Try AppleMusicLink collectionId first, but validate that it matches the album/artist
   const linkedId = extractCollectionIdFromAppleMusicUrl(appleMusicLink);
   if (linkedId) {
@@ -375,7 +373,6 @@ export async function fetchAlbumTracks(
       hasPlayable &&
       isReasonableCollectionMatch(collection, albumName, artistName)
     ) {
-      albumTracksCache.set(cacheKey, tracks);
       return tracks;
     }
   }
@@ -406,38 +403,113 @@ export async function fetchAlbumTracks(
     }
   }
 
-  if (candidates.length === 0) {
-    albumTracksCache.set(cacheKey, []);
-    return [];
-  }
+  const validCandidates = candidates
+    .map((cand) => ({
+      cand,
+      score: scoreItunesAlbum(cand, albumName, artistName),
+    }))
+    .filter((entry) => entry.score >= 40)
+    .sort((a, b) => b.score - a.score);
 
-  candidates.sort(
-    (a, b) =>
-      scoreItunesAlbum(b, albumName, artistName) -
-      scoreItunesAlbum(a, albumName, artistName)
-  );
-
-  // 3. Try top scored candidates until we get playable tracks
-  for (const cand of candidates.slice(0, 3)) {
+  // 3. Try top scored valid candidates until we get playable tracks
+  for (const { cand } of validCandidates.slice(0, 3)) {
     if (cand.collectionId === linkedId) continue;
     const { tracks } = await lookupCollectionTracks(cand.collectionId, signal);
     if (tracks.some((t) => Boolean(t.previewUrl))) {
-      albumTracksCache.set(cacheKey, tracks);
       return tracks;
     }
   }
 
-  // 4. Fallback 1: Deezer public API (JSONP) for tracklist + 30s MP3 previews
-  const deezerTracks = await fetchDeezerAlbumTracks(albumName, artistName, signal);
-  if (deezerTracks.length > 0) {
-    albumTracksCache.set(cacheKey, deezerTracks);
-    return deezerTracks;
+  return [];
+}
+
+/**
+ * Fetches tracks from a specific database ('itunes' | 'deezer' | 'musicbrainz')
+ * or automatically tries iTunes -> Deezer -> MusicBrainz when source is omitted.
+ */
+export async function fetchAlbumTracksWithSource(
+  albumName: string,
+  artistName: string,
+  appleMusicLink?: string,
+  preferredSource?: TrackSource,
+  signal?: AbortSignal
+): Promise<TrackLookupResult> {
+  const modeKey = preferredSource ?? 'auto';
+  const cacheKey = `${modeKey}::${albumName.trim().toLowerCase()}::${artistName.trim().toLowerCase()}`;
+  const cached = albumTracksCache.get(cacheKey);
+  if (cached) return cached;
+
+  if (preferredSource === 'itunes') {
+    const tracks = await fetchItunesOnlyTracks(albumName, artistName, appleMusicLink, signal);
+    const result: TrackLookupResult = { tracks, source: tracks.length > 0 ? 'itunes' : 'none' };
+    albumTracksCache.set(cacheKey, result);
+    return result;
   }
 
-  // 5. Fallback 2: MusicBrainz for full tracklist (no audio previews)
+  if (preferredSource === 'deezer') {
+    const tracks = await fetchDeezerAlbumTracks(albumName, artistName, signal);
+    const result: TrackLookupResult = { tracks, source: tracks.length > 0 ? 'deezer' : 'none' };
+    albumTracksCache.set(cacheKey, result);
+    return result;
+  }
+
+  if (preferredSource === 'musicbrainz') {
+    const tracks = await fetchMusicBrainzTracklist(albumName, artistName, signal);
+    const result: TrackLookupResult = {
+      tracks,
+      source: tracks.length > 0 ? 'musicbrainz' : 'none',
+    };
+    albumTracksCache.set(cacheKey, result);
+    return result;
+  }
+
+  // Auto chain: iTunes -> Deezer -> MusicBrainz
+  const itunesTracks = await fetchItunesOnlyTracks(
+    albumName,
+    artistName,
+    appleMusicLink,
+    signal
+  );
+  if (itunesTracks.length > 0) {
+    const result: TrackLookupResult = { tracks: itunesTracks, source: 'itunes' };
+    albumTracksCache.set(cacheKey, result);
+    return result;
+  }
+
+  const deezerTracks = await fetchDeezerAlbumTracks(albumName, artistName, signal);
+  if (deezerTracks.length > 0) {
+    const result: TrackLookupResult = { tracks: deezerTracks, source: 'deezer' };
+    albumTracksCache.set(cacheKey, result);
+    return result;
+  }
+
   const mbTracks = await fetchMusicBrainzTracklist(albumName, artistName, signal);
-  albumTracksCache.set(cacheKey, mbTracks);
-  return mbTracks;
+  const result: TrackLookupResult = {
+    tracks: mbTracks,
+    source: mbTracks.length > 0 ? 'musicbrainz' : 'none',
+  };
+  albumTracksCache.set(cacheKey, result);
+  return result;
+}
+
+/**
+ * Fetches all tracks (with 30-second preview URLs where available) for an album,
+ * sorted by disc number then track number.
+ */
+export async function fetchAlbumTracks(
+  albumName: string,
+  artistName: string,
+  appleMusicLink?: string,
+  signal?: AbortSignal
+): Promise<ItunesTrackPreview[]> {
+  const { tracks } = await fetchAlbumTracksWithSource(
+    albumName,
+    artistName,
+    appleMusicLink,
+    undefined,
+    signal
+  );
+  return tracks;
 }
 
 /**
