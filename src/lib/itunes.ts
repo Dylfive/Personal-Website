@@ -1,3 +1,8 @@
+import {
+  fetchDeezerAlbumTracks,
+  fetchMusicBrainzTracklist,
+} from './albumPreviewFallback';
+
 export interface ItunesArtist {
   artistId: number;
   artistName: string;
@@ -194,9 +199,162 @@ function extractCollectionIdFromAppleMusicUrl(url?: string): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function normalizeForMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function wordOverlapRatio(a: string, b: string): number {
+  const wordsA = new Set(a.split(' ').filter(Boolean));
+  const wordsB = new Set(b.split(' ').filter(Boolean));
+  if (wordsA.size === 0 || wordsB.size === 0) return 0;
+  let shared = 0;
+  wordsA.forEach((w) => {
+    if (wordsB.has(w)) shared += 1;
+  });
+  return shared / Math.max(wordsA.size, wordsB.size);
+}
+
+const DERIVATIVE_KEYWORDS = [
+  'karaoke',
+  'tribute',
+  'instrumental',
+  'sped up',
+  'slowed',
+  '8-bit',
+  'lullaby',
+  'made famous by',
+];
+
+function scoreItunesAlbum(
+  candidate: ItunesAlbum,
+  albumName: string,
+  artistName: string
+): number {
+  const targetAlbum = normalizeForMatch(albumName);
+  const targetArtist = normalizeForMatch(artistName);
+  const candAlbum = normalizeForMatch(candidate.collectionName || '');
+  const candArtist = normalizeForMatch(candidate.artistName || '');
+
+  let score = 0;
+
+  // Artist match
+  if (candArtist === targetArtist) {
+    score += 100;
+  } else if (
+    targetArtist &&
+    (candArtist.includes(targetArtist) || targetArtist.includes(candArtist))
+  ) {
+    score += 60;
+  } else if (wordOverlapRatio(candArtist, targetArtist) >= 0.5) {
+    score += 25;
+  } else {
+    score -= 100;
+  }
+
+  // Album title match
+  if (candAlbum === targetAlbum) {
+    score += 80;
+  } else if (
+    targetAlbum &&
+    (candAlbum.startsWith(targetAlbum) || candAlbum.includes(targetAlbum))
+  ) {
+    score += 45;
+  } else if (targetAlbum && targetAlbum.includes(candAlbum) && candAlbum.length > 2) {
+    score += 25;
+  } else {
+    score += Math.round(wordOverlapRatio(candAlbum, targetAlbum) * 30);
+  }
+
+  // Penalize Singles/EPs unless target album is one
+  const lowerTarget = albumName.toLowerCase();
+  if (
+    isSingleOrEp(candidate) &&
+    !lowerTarget.includes(' ep') &&
+    !lowerTarget.includes('single')
+  ) {
+    score -= 60;
+  }
+
+  // Penalize derivative/karaoke/sped-up releases unless target asks for them
+  const lowerCand = (candidate.collectionName || '').toLowerCase();
+  for (const kw of DERIVATIVE_KEYWORDS) {
+    if (lowerCand.includes(kw) && !lowerTarget.includes(kw)) {
+      score -= 120;
+    }
+  }
+
+  // Prefer full studio albums over 1-3 track samplers
+  if (candidate.trackCount >= 6) {
+    score += Math.min(10, candidate.trackCount);
+  }
+
+  return score;
+}
+
+function isReasonableCollectionMatch(
+  collection: ItunesAlbum | undefined,
+  albumName: string,
+  artistName: string
+): boolean {
+  if (!collection) return false;
+  return scoreItunesAlbum(collection, albumName, artistName) >= 40;
+}
+
+interface RawLookupTrack {
+  wrapperType?: string;
+  kind?: string;
+  trackName?: string;
+  previewUrl?: string;
+  trackNumber?: number;
+  discNumber?: number;
+  trackTimeMillis?: number;
+}
+
+async function lookupCollectionTracks(
+  collectionId: number,
+  signal?: AbortSignal
+): Promise<{ collection?: ItunesAlbum; tracks: ItunesTrackPreview[] }> {
+  const res = await fetch(
+    `https://itunes.apple.com/lookup?id=${collectionId}&entity=song&limit=200`,
+    { signal }
+  );
+  if (!res.ok) return { tracks: [] };
+
+  const data = await res.json();
+  const results: Array<ItunesAlbum & RawLookupTrack> = data.results || [];
+  const collection = results.find((r) => r.wrapperType === 'collection');
+
+  const rawTracks = results.filter(
+    (r) => r.wrapperType === 'track' && (!r.kind || r.kind === 'song')
+  );
+
+  rawTracks.sort((a, b) => {
+    const discDiff = (a.discNumber ?? 1) - (b.discNumber ?? 1);
+    if (discDiff !== 0) return discDiff;
+    return (a.trackNumber ?? 999) - (b.trackNumber ?? 999);
+  });
+
+  const tracks: ItunesTrackPreview[] = rawTracks.map((t, idx) => ({
+    trackName: t.trackName || `Track ${t.trackNumber ?? idx + 1}`,
+    previewUrl: t.previewUrl || '',
+    trackNumber: t.trackNumber ?? idx + 1,
+    discNumber: t.discNumber ?? 1,
+    trackTimeMillis: t.trackTimeMillis,
+    collectionId,
+  }));
+
+  return { collection, tracks };
+}
+
 /**
- * Fetches all playable tracks (with 30-second iTunes preview URLs) for an album,
- * sorted by disc number then track number. Results are cached in memory.
+ * Fetches all tracks (with 30-second iTunes preview URLs where available) for an album,
+ * sorted by disc number then track number. Validates AppleMusicLink releases and falls
+ * back to scored iTunes album search if the link is missing, stale, or mismatched.
  */
 export async function fetchAlbumTracks(
   albumName: string,
@@ -208,69 +366,82 @@ export async function fetchAlbumTracks(
   const cached = albumTracksCache.get(cacheKey);
   if (cached) return cached;
 
-  let collectionId = extractCollectionIdFromAppleMusicUrl(appleMusicLink);
-
-  if (!collectionId) {
-    const query = encodeURIComponent(`${albumName} ${artistName}`);
-    const searchRes = await fetch(
-      `https://itunes.apple.com/search?term=${query}&entity=album&limit=10`,
-      { signal }
-    );
-    if (!searchRes.ok) return [];
-
-    const searchData = await searchRes.json();
-    const results: ItunesAlbum[] = searchData.results || [];
-    if (results.length === 0) {
-      albumTracksCache.set(cacheKey, []);
-      return [];
+  // 1. Try AppleMusicLink collectionId first, but validate that it matches the album/artist
+  const linkedId = extractCollectionIdFromAppleMusicUrl(appleMusicLink);
+  if (linkedId) {
+    const { collection, tracks } = await lookupCollectionTracks(linkedId, signal);
+    const hasPlayable = tracks.some((t) => Boolean(t.previewUrl));
+    if (
+      hasPlayable &&
+      isReasonableCollectionMatch(collection, albumName, artistName)
+    ) {
+      albumTracksCache.set(cacheKey, tracks);
+      return tracks;
     }
-    const matched = results.find((r) => !isSingleOrEp(r)) || results[0];
-    collectionId = matched.collectionId;
   }
 
-  const lookupRes = await fetch(
-    `https://itunes.apple.com/lookup?id=${collectionId}&entity=song`,
-    { signal }
+  // 2. Search iTunes albums and rank candidates by artist + title accuracy
+  const searchTerms = [
+    `${albumName} ${artistName}`,
+    normalizeForMatch(`${albumName} ${artistName}`),
+  ];
+
+  let candidates: ItunesAlbum[] = [];
+  for (const term of searchTerms) {
+    if (!term.trim()) continue;
+    const searchRes = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=album&limit=25`,
+      { signal }
+    );
+    if (!searchRes.ok) continue;
+    const searchData = await searchRes.json();
+    const results: ItunesAlbum[] = (searchData.results || []).filter(
+      (r: ItunesAlbum) =>
+        r.wrapperType === 'collection' &&
+        Boolean(r.collectionId && r.collectionName)
+    );
+    if (results.length > 0) {
+      candidates = results;
+      break;
+    }
+  }
+
+  if (candidates.length === 0) {
+    albumTracksCache.set(cacheKey, []);
+    return [];
+  }
+
+  candidates.sort(
+    (a, b) =>
+      scoreItunesAlbum(b, albumName, artistName) -
+      scoreItunesAlbum(a, albumName, artistName)
   );
-  if (!lookupRes.ok) return [];
 
-  const lookupData = await lookupRes.json();
-  const rawTracks: Array<{
-    wrapperType?: string;
-    trackName?: string;
-    previewUrl?: string;
-    trackNumber?: number;
-    discNumber?: number;
-    trackTimeMillis?: number;
-  }> = (lookupData.results || []).filter(
-    (r: { wrapperType?: string; previewUrl?: string }) =>
-      r.wrapperType === 'track' && Boolean(r.previewUrl)
-  );
+  // 3. Try top scored candidates until we get playable tracks
+  for (const cand of candidates.slice(0, 3)) {
+    if (cand.collectionId === linkedId) continue;
+    const { tracks } = await lookupCollectionTracks(cand.collectionId, signal);
+    if (tracks.some((t) => Boolean(t.previewUrl))) {
+      albumTracksCache.set(cacheKey, tracks);
+      return tracks;
+    }
+  }
 
-  rawTracks.sort((a, b) => {
-    const discDiff = (a.discNumber ?? 1) - (b.discNumber ?? 1);
-    if (discDiff !== 0) return discDiff;
-    return (a.trackNumber ?? 999) - (b.trackNumber ?? 999);
-  });
+  // 4. Fallback 1: Deezer public API (JSONP) for tracklist + 30s MP3 previews
+  const deezerTracks = await fetchDeezerAlbumTracks(albumName, artistName, signal);
+  if (deezerTracks.length > 0) {
+    albumTracksCache.set(cacheKey, deezerTracks);
+    return deezerTracks;
+  }
 
-  const tracks: ItunesTrackPreview[] = rawTracks
-    .filter((t): t is typeof t & { previewUrl: string } => Boolean(t.previewUrl))
-    .map((t, idx) => ({
-      trackName: t.trackName || `Track ${t.trackNumber ?? idx + 1}`,
-      previewUrl: t.previewUrl,
-      trackNumber: t.trackNumber ?? idx + 1,
-      discNumber: t.discNumber ?? 1,
-      trackTimeMillis: t.trackTimeMillis,
-      collectionId: collectionId!,
-    }));
-
-  albumTracksCache.set(cacheKey, tracks);
-  return tracks;
+  // 5. Fallback 2: MusicBrainz for full tracklist (no audio previews)
+  const mbTracks = await fetchMusicBrainzTracklist(albumName, artistName, signal);
+  albumTracksCache.set(cacheKey, mbTracks);
+  return mbTracks;
 }
 
 /**
- * Fetches the 30-second iTunes preview URL for the first track of an album.
- * Uses AppleMusicLink collectionId when available, otherwise searches iTunes by album + artist.
+ * Fetches the 30-second iTunes preview URL for the first playable track of an album.
  */
 export async function fetchFirstTrackPreview(
   albumName: string,
@@ -279,5 +450,5 @@ export async function fetchFirstTrackPreview(
   signal?: AbortSignal
 ): Promise<ItunesTrackPreview | null> {
   const tracks = await fetchAlbumTracks(albumName, artistName, appleMusicLink, signal);
-  return tracks[0] ?? null;
+  return tracks.find((t) => Boolean(t.previewUrl)) ?? null;
 }

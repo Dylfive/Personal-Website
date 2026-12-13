@@ -159,7 +159,11 @@ export default function AlbumDetailModal({
           return;
         }
         setTracks(result);
-        setActiveTrackIndex(0);
+        const firstPlayableIdx = result.findIndex((t) => Boolean(t.previewUrl));
+        setActiveTrackIndex(firstPlayableIdx >= 0 ? firstPlayableIdx : 0);
+        if (firstPlayableIdx < 0) {
+          setTracksUnavailable(true);
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -236,6 +240,8 @@ export default function AlbumDetailModal({
   };
 
   const handleSelectTrack = (idx: number) => {
+    const target = tracks[idx];
+    if (!target?.previewUrl) return;
     if (idx === activeTrackIndex) {
       togglePlay();
       return;
@@ -425,9 +431,11 @@ export default function AlbumDetailModal({
 
                     <p className="text-xs font-semibold text-white truncate mt-0.5">
                       {loadingTracks
-                        ? 'Loading tracks from iTunes…'
+                        ? 'Loading tracks & preview…'
                         : tracksUnavailable
-                          ? 'Preview unavailable on iTunes'
+                          ? tracks.length > 0
+                            ? 'Audio preview unavailable (tracklist below)'
+                            : 'Preview & tracklist unavailable'
                           : autoplayBlocked
                             ? `${activeTrack?.trackName ?? 'Track 1'} (click play to listen)`
                             : activeTrack?.trackName ?? 'Track 1'}
@@ -475,7 +483,7 @@ export default function AlbumDetailModal({
                 </div>
 
                 {/* Full Tracklist (click any track to preview) */}
-                {tracks.length > 1 && (
+                {tracks.length > 0 && (
                   <div className="mt-3 pt-2.5 border-t border-white/10">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/45">
@@ -486,15 +494,19 @@ export default function AlbumDetailModal({
                     <div className="max-h-40 overflow-y-auto space-y-0.5 pr-1">
                       {tracks.map((t, idx) => {
                         const isCurrent = idx === activeTrackIndex;
+                        const playable = Boolean(t.previewUrl);
                         return (
                           <button
                             key={`${t.collectionId}-${t.discNumber ?? 1}-${t.trackNumber ?? idx}`}
                             type="button"
+                            disabled={!playable}
                             onClick={() => handleSelectTrack(idx)}
-                            className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors cursor-pointer ${
-                              isCurrent
-                                ? 'bg-white/12 text-white font-semibold'
-                                : 'text-white/65 hover:bg-white/5 hover:text-white'
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors ${
+                              !playable
+                                ? 'text-white/30 cursor-not-allowed'
+                                : isCurrent
+                                  ? 'bg-white/12 text-white font-semibold cursor-pointer'
+                                  : 'text-white/65 hover:bg-white/5 hover:text-white cursor-pointer'
                             }`}
                           >
                             <span className="w-5 text-center font-mono text-[10px] text-white/40 shrink-0">
