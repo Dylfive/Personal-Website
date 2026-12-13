@@ -2,14 +2,13 @@ import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } f
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, X, Star, Calendar, Clock, Music,
-  Disc3, Loader2, ChevronLeft, ChevronRight,
+  Loader2,
   FlaskConical, Palette, AlignLeft,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getUserAlbums } from '../lib/albumStore';
 import type { AlbumEntry } from '../types/album';
-import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
-import RecommendationsPanel from '../components/RecommendationsPanel';
+import AlbumDetailModal from '../components/AlbumDetailModal';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -21,24 +20,6 @@ function generateGradient(seed: string): string {
   const h1 = Math.abs(hash % 360);
   const h2 = (h1 + 120) % 360;
   return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
-}
-
-function parseLengthToSeconds(length: string): number {
-  const parts = length.split(':').map(Number);
-  if (parts.length === 3) {
-    const asHMS = parts[0] * 3600 + parts[1] * 60 + parts[2];
-    const asMS = parts[0] * 60 + parts[1];
-    return parts[0] > 3 ? asMS : asHMS;
-  }
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return 0;
-}
-
-function formatSeconds(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
 }
 
 /** Extract dominant hue (0-360) from a cover image via hidden canvas. */
@@ -193,226 +174,6 @@ function AlbumTile({
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
-  );
-}
-
-// ─── Album Detail Modal ────────────────────────────────────────────────────────
-function AlbumDetailModal({
-  album,
-  allAlbums,
-  onClose,
-  onPrev,
-  onNext,
-  hasPrev,
-  hasNext,
-}: {
-  album: DisplayAlbum;
-  allAlbums: AlbumEntry[];
-  onClose: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  hasPrev: boolean;
-  hasNext: boolean;
-}) {
-  const hasCover = album.CoverArt && album.CoverArt !== 'Not Found';
-  const sameArtist = allAlbums.filter(
-    (a) => a.Artist === album.Artist && String(a.Album) !== String(album.Album)
-  );
-  const secs = parseLengthToSeconds(album.Length ?? '');
-  const color = ratingColor(album.Rating);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowLeft' && hasPrev) onPrev();
-      if (e.key === 'ArrowRight' && hasNext) onNext();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [onClose, onPrev, onNext, hasPrev, hasNext]);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
-      {/* Backdrop */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-black/85 backdrop-blur-lg"
-      />
-
-      {/* Panel */}
-      <motion.div
-        initial={{ opacity: 0, y: 80, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 60, scale: 0.95 }}
-        transition={{ type: 'spring', damping: 30, stiffness: 340 }}
-        className="relative z-10 w-full sm:max-w-xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto rounded-t-[2rem] sm:rounded-[2rem] border border-white/10"
-        style={{ background: 'linear-gradient(180deg, #16161a 0%, #111113 100%)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Blurred hero header */}
-        <div className="relative h-56 overflow-hidden rounded-t-[2rem] flex-shrink-0">
-          {hasCover && (
-            <img
-              src={album.CoverArt}
-              alt=""
-              aria-hidden
-              className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-35"
-            />
-          )}
-          <div
-            className="absolute inset-0"
-            style={{
-              background: hasCover
-                ? 'linear-gradient(to bottom, rgba(0,0,0,0.1) 0%, #111113 90%)'
-                : generateGradient(String(album.Album) + album.Artist),
-            }}
-          />
-
-          {/* Nav buttons */}
-          <button
-            id="modal-close-btn"
-            onClick={onClose}
-            className="absolute top-4 right-4 z-20 w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-          {hasPrev && (
-            <button
-              id="modal-prev-btn"
-              onClick={(e) => { e.stopPropagation(); onPrev(); }}
-              className="absolute top-1/2 left-4 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          )}
-          {hasNext && (
-            <button
-              id="modal-next-btn"
-              onClick={(e) => { e.stopPropagation(); onNext(); }}
-              className="absolute top-1/2 right-14 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Cover + title row */}
-          <div className="absolute bottom-0 left-0 right-0 flex items-end gap-4 px-5 pb-5 z-10">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden flex-shrink-0 shadow-2xl border border-white/15">
-              {hasCover ? (
-                <img src={album.CoverArt} alt={String(album.Album)} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center" style={{ background: generateGradient(String(album.Album) + album.Artist) }}>
-                  <Music className="w-8 h-8 text-white/25" />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1 pb-1">
-              <h2 className="text-xl sm:text-2xl font-black text-white leading-tight line-clamp-2">{String(album.Album)}</h2>
-              <p className="text-sm font-bold mt-1 truncate" style={{ color: 'var(--accent-primary)' }}>{album.Artist}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="px-5 pb-8 pt-4">
-          {/* Stat pills */}
-          <div className="flex flex-wrap gap-2 mb-5">
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border"
-              style={{ background: `${color}1a`, borderColor: `${color}40`, color }}
-            >
-              <Star className="w-3 h-3 fill-current" /> {album.Rating.toFixed(1)} / 10
-            </span>
-            {album._globalRank > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-white/5 border border-white/10 text-white/60">
-                #{album._globalRank} in collection
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/60">
-              <Calendar className="w-3 h-3" /> {album['Release Year']}
-            </span>
-            {secs > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/60">
-                <Clock className="w-3 h-3" /> {formatSeconds(secs)}
-              </span>
-            )}
-            {(album.TrackCount ?? 0) > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/60">
-                <Disc3 className="w-3 h-3" /> {album.TrackCount} tracks
-              </span>
-            )}
-            {album.Genre && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/50 max-w-[180px] truncate">
-                {album.Genre.split(',')[0].trim()}
-              </span>
-            )}
-          </div>
-
-          <ViewingPlatformButtons
-            albumName={String(album.Album)}
-            artistName={album.Artist}
-            appleMusicLink={album.AppleMusicLink}
-          />
-
-          {/* More by same artist */}
-          {sameArtist.length > 0 && (
-            <div className="mb-6">
-              <div className="flex items-center gap-2 mb-3">
-                <Disc3 className="w-4 h-4 text-accent-amber" />
-                <h4 className="text-sm font-bold uppercase tracking-[0.15em] text-white/75">
-                  More by {album.Artist}
-                </h4>
-                <span className="text-xs text-white/30 font-mono">({sameArtist.length})</span>
-              </div>
-              <div className="flex gap-3 overflow-x-auto pb-2" style={{ scrollbarWidth: 'thin' }}>
-                {sameArtist.sort((a, b) => b.Rating - a.Rating).map((a) => {
-                  const hasCoverA = a.CoverArt && a.CoverArt !== 'Not Found';
-                  return (
-                    <div key={String(a.Album)} className="flex-shrink-0 w-16 text-center group/other">
-                      <div className="w-16 h-16 rounded-xl overflow-hidden border border-white/10 group-hover/other:border-accent-amber/35 transition-colors shadow-md">
-                        {hasCoverA ? (
-                          <img
-                            src={a.CoverArt}
-                            alt={String(a.Album)}
-                            className="w-full h-full object-cover"
-                            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center" style={{ background: generateGradient(String(a.Album) + a.Artist) }}>
-                            <Music className="w-4 h-4 text-white/20" />
-                          </div>
-                        )}
-                      </div>
-                      <p className="text-[9px] text-white/45 mt-1 leading-tight line-clamp-2">{String(a.Album)}</p>
-                      <p
-                        className="text-[9px] font-black mt-0.5"
-                        style={{ color: ratingColor(a.Rating) }}
-                      >
-                        {a.Rating.toFixed(1)}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Divider */}
-          <div className="h-px bg-white/[0.06] mb-6" />
-
-          {/* AI Recommendations */}
-          <RecommendationsPanel album={album} allAlbums={allAlbums} />
-        </div>
-      </motion.div>
     </motion.div>
   );
 }
@@ -627,19 +388,18 @@ export default function ExperimentPage() {
       </div>
 
       {/* Detail Modal */}
-      <AnimatePresence>
-        {selectedAlbum && (
-          <AlbumDetailModal
-            album={selectedAlbum}
-            allAlbums={albums}
-            onClose={() => setSelectedIdx(null)}
-            onPrev={() => setSelectedIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
-            onNext={() => setSelectedIdx((i) => (i !== null && i < displayAlbums.length - 1 ? i + 1 : i))}
-            hasPrev={selectedIdx !== null && selectedIdx > 0}
-            hasNext={selectedIdx !== null && selectedIdx < displayAlbums.length - 1}
-          />
-        )}
-      </AnimatePresence>
+      <AlbumDetailModal
+        album={selectedAlbum}
+        allAlbums={albums}
+        rank={selectedAlbum?._globalRank}
+        index={selectedIdx ?? undefined}
+        total={displayAlbums.length}
+        onClose={() => setSelectedIdx(null)}
+        onPrev={() => setSelectedIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+        onNext={() => setSelectedIdx((i) => (i !== null && i < displayAlbums.length - 1 ? i + 1 : i))}
+        hasPrev={selectedIdx !== null && selectedIdx > 0}
+        hasNext={selectedIdx !== null && selectedIdx < displayAlbums.length - 1}
+      />
     </div>
   );
 }

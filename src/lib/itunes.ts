@@ -174,3 +174,110 @@ export async function fetchItunesAlbumLength(
   );
   return totalMs > 0 ? formatMsToHMS(totalMs) : undefined;
 }
+
+export interface ItunesTrackPreview {
+  trackName: string;
+  previewUrl: string;
+  trackNumber?: number;
+  discNumber?: number;
+  trackTimeMillis?: number;
+  collectionId: number;
+}
+
+const albumTracksCache = new Map<string, ItunesTrackPreview[]>();
+
+function extractCollectionIdFromAppleMusicUrl(url?: string): number | null {
+  if (!url) return null;
+  const match = url.match(/\/(\d+)(?:\?|$)/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+/**
+ * Fetches all playable tracks (with 30-second iTunes preview URLs) for an album,
+ * sorted by disc number then track number. Results are cached in memory.
+ */
+export async function fetchAlbumTracks(
+  albumName: string,
+  artistName: string,
+  appleMusicLink?: string,
+  signal?: AbortSignal
+): Promise<ItunesTrackPreview[]> {
+  const cacheKey = `${albumName.trim().toLowerCase()}::${artistName.trim().toLowerCase()}`;
+  const cached = albumTracksCache.get(cacheKey);
+  if (cached) return cached;
+
+  let collectionId = extractCollectionIdFromAppleMusicUrl(appleMusicLink);
+
+  if (!collectionId) {
+    const query = encodeURIComponent(`${albumName} ${artistName}`);
+    const searchRes = await fetch(
+      `https://itunes.apple.com/search?term=${query}&entity=album&limit=10`,
+      { signal }
+    );
+    if (!searchRes.ok) return [];
+
+    const searchData = await searchRes.json();
+    const results: ItunesAlbum[] = searchData.results || [];
+    if (results.length === 0) {
+      albumTracksCache.set(cacheKey, []);
+      return [];
+    }
+    const matched = results.find((r) => !isSingleOrEp(r)) || results[0];
+    collectionId = matched.collectionId;
+  }
+
+  const lookupRes = await fetch(
+    `https://itunes.apple.com/lookup?id=${collectionId}&entity=song`,
+    { signal }
+  );
+  if (!lookupRes.ok) return [];
+
+  const lookupData = await lookupRes.json();
+  const rawTracks: Array<{
+    wrapperType?: string;
+    trackName?: string;
+    previewUrl?: string;
+    trackNumber?: number;
+    discNumber?: number;
+    trackTimeMillis?: number;
+  }> = (lookupData.results || []).filter(
+    (r: { wrapperType?: string; previewUrl?: string }) =>
+      r.wrapperType === 'track' && Boolean(r.previewUrl)
+  );
+
+  rawTracks.sort((a, b) => {
+    const discDiff = (a.discNumber ?? 1) - (b.discNumber ?? 1);
+    if (discDiff !== 0) return discDiff;
+    return (a.trackNumber ?? 999) - (b.trackNumber ?? 999);
+  });
+
+  const tracks: ItunesTrackPreview[] = rawTracks
+    .filter((t): t is typeof t & { previewUrl: string } => Boolean(t.previewUrl))
+    .map((t, idx) => ({
+      trackName: t.trackName || `Track ${t.trackNumber ?? idx + 1}`,
+      previewUrl: t.previewUrl,
+      trackNumber: t.trackNumber ?? idx + 1,
+      discNumber: t.discNumber ?? 1,
+      trackTimeMillis: t.trackTimeMillis,
+      collectionId: collectionId!,
+    }));
+
+  albumTracksCache.set(cacheKey, tracks);
+  return tracks;
+}
+
+/**
+ * Fetches the 30-second iTunes preview URL for the first track of an album.
+ * Uses AppleMusicLink collectionId when available, otherwise searches iTunes by album + artist.
+ */
+export async function fetchFirstTrackPreview(
+  albumName: string,
+  artistName: string,
+  appleMusicLink?: string,
+  signal?: AbortSignal
+): Promise<ItunesTrackPreview | null> {
+  const tracks = await fetchAlbumTracks(albumName, artistName, appleMusicLink, signal);
+  return tracks[0] ?? null;
+}

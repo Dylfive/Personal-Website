@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getUserAlbums, updateUserAlbum, updateUserAlbumRankOrders } from '../lib/albumStore';
 import { useTheme } from '../contexts/ThemeContext';
 import ThemePicker from './ThemePicker';
+import AlbumDetailModal from './AlbumDetailModal';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 import type { AlbumEntry as Album } from '../types/album';
@@ -415,10 +416,12 @@ const InlineAlbumEditor = ({
 const ReorderItemWithHandle = ({
   itemKey,
   isMoveable,
+  onClick,
   children,
 }: {
   itemKey: string;
   isMoveable: boolean;
+  onClick?: () => void;
   children: React.ReactNode;
 }) => {
   const controls = useDragControls();
@@ -442,7 +445,8 @@ const ReorderItemWithHandle = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{ duration: 0.2 }}
-      className={`glass-panel p-3 rounded-2xl flex gap-4 items-center group transition-colors hover:bg-white/10`}
+      onClick={onClick}
+      className={`glass-panel p-3 rounded-2xl flex gap-4 items-center group transition-colors hover:bg-white/10 ${onClick ? 'cursor-pointer' : ''}`}
       onPointerDown={handlePointerDown}
     >
       {children}
@@ -474,6 +478,7 @@ const AlbumList = ({
 
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editMode, setEditMode] = useState<boolean>(false);
+  const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
 
   // Find albums tied at the same rating (for drag-to-reorder tiebreaker)
   const tiedGroups = useMemo(() => {
@@ -803,6 +808,7 @@ const AlbumList = ({
                     key={itemKey}
                     itemKey={itemKey}
                     isMoveable={isMoveable}
+                    onClick={!isEditingThis ? () => setSelectedAlbum(album) : undefined}
                   >
                   <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden flex-shrink-0">
                     {hasCover ? (
@@ -835,14 +841,24 @@ const AlbumList = ({
                   ) : (
                     <div className="flex-1 min-w-0 flex flex-col justify-center">
                       <h4
-                        onClick={() => user && editMode && setEditingKey(itemKey)}
+                        onClick={(e) => {
+                          if (user && editMode) {
+                            e.stopPropagation();
+                            setEditingKey(itemKey);
+                          }
+                        }}
                         className={`text-base sm:text-lg font-bold text-white truncate ${user && editMode ? 'hover:underline cursor-pointer' : ''}`}
                         title={user && editMode ? 'Click to edit title & artist' : undefined}
                       >
                         {String(album.Album)}
                       </h4>
                       <p
-                        onClick={() => user && editMode && setEditingKey(itemKey)}
+                        onClick={(e) => {
+                          if (user && editMode) {
+                            e.stopPropagation();
+                            setEditingKey(itemKey);
+                          }
+                        }}
                         className={`text-xs sm:text-sm text-[color:var(--accent-primary)] truncate ${user && editMode ? 'hover:underline cursor-pointer' : ''}`}
                       >
                         {album.Artist}
@@ -921,6 +937,36 @@ const AlbumList = ({
           )}
         </Reorder.Group>
       </div>
+
+      {(() => {
+        const selectedIdx = selectedAlbum
+          ? filteredAndSorted.findIndex((a) => albumKeyOf(a) === albumKeyOf(selectedAlbum))
+          : -1;
+        const selectedRank = selectedAlbum
+          ? albums.findIndex((a) => albumKeyOf(a) === albumKeyOf(selectedAlbum)) + 1
+          : undefined;
+        return (
+          <AlbumDetailModal
+            album={selectedAlbum}
+            onClose={() => setSelectedAlbum(null)}
+            onEdit={onEditAlbum}
+            allAlbums={albums}
+            rank={selectedRank && selectedRank > 0 ? selectedRank : undefined}
+            index={selectedIdx >= 0 ? selectedIdx : undefined}
+            total={filteredAndSorted.length}
+            hasPrev={selectedIdx > 0}
+            hasNext={selectedIdx >= 0 && selectedIdx < filteredAndSorted.length - 1}
+            onPrev={() => {
+              if (selectedIdx > 0) setSelectedAlbum(filteredAndSorted[selectedIdx - 1]);
+            }}
+            onNext={() => {
+              if (selectedIdx >= 0 && selectedIdx < filteredAndSorted.length - 1) {
+                setSelectedAlbum(filteredAndSorted[selectedIdx + 1]);
+              }
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

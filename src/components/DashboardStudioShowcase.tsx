@@ -12,9 +12,6 @@ import {
   Trash2,
   MousePointer,
   X,
-  Star,
-  Calendar,
-  Clock,
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
@@ -26,6 +23,11 @@ import {
   ZoomIn,
   ZoomOut,
   Music,
+  Music2,
+  Volume2,
+  VolumeX,
+  Shuffle,
+  Star,
 } from 'lucide-react';
 import type { AlbumEntry } from '../types/album';
 import type {
@@ -42,7 +44,14 @@ import {
 import { DEFAULT_BACKGROUND, getAlbumKey } from '../lib/wallStudioStore';
 import WallBackgroundLayer from './wall-studio/WallBackgrounds';
 import { PixelStickerSprite } from './wall-studio/PixelStickerItem';
-import ViewingPlatformButtons from './ViewingPlatformButtons';
+import AlbumDetailModal from './AlbumDetailModal';
+import { fetchFirstTrackPreview, type ItunesTrackPreview } from '../lib/itunes';
+import {
+  getSavedMutePref,
+  getSavedVolumePref,
+  saveMutePref,
+  saveVolumePref,
+} from '../lib/audioPrefs';
 
 const FRAME_OPTIONS: { id: FrameStyle; label: string }[] = [
   { id: 'vinyl-peek', label: 'Vinyl' },
@@ -106,7 +115,16 @@ export default function DashboardStudioShowcase({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const [inspectedAlbum, setInspectedAlbum] = useState<AlbumEntry | null>(null);
+  const [spinAlbumOverride, setSpinAlbumOverride] = useState<AlbumEntry | null>(null);
+  const [isTurntableDragOver, setIsTurntableDragOver] = useState(false);
   const [isSpinning, setIsSpinning] = useState(true);
+  const spinAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [spinPreview, setSpinPreview] = useState<ItunesTrackPreview | null>(null);
+  const [spinAudioPlaying, setSpinAudioPlaying] = useState(false);
+  const [spinAutoplayBlocked, setSpinAutoplayBlocked] = useState(false);
+  const [spinMuted, setSpinMuted] = useState<boolean>(() => getSavedMutePref());
+  const [spinVolume, setSpinVolume] = useState<number>(() => getSavedVolumePref());
+  const [spinProgress, setSpinProgress] = useState(0);
 
   // Drawing refs
   const [drawGrid, setDrawGrid] = useState({ w: 100, h: 48 });
@@ -137,12 +155,127 @@ export default function DashboardStudioShowcase({
     [studio.highlightedAlbumKeys, albumMap]
   );
 
-  // #1 album for Spinning Now turntable widget
+  // #1 album for Spinning Now turntable widget (or user-selected via drag/shuffle)
   const featuredAlbum = useMemo(() => {
+    if (spinAlbumOverride) return spinAlbumOverride;
     if (highlightedAlbums.length > 0) return highlightedAlbums[0].album;
     if (albums.length === 0) return null;
     return [...albums].sort((a, b) => b.Rating - a.Rating)[0];
-  }, [highlightedAlbums, albums]);
+  }, [spinAlbumOverride, highlightedAlbums, albums]);
+
+  const handleShuffleSpin = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (albums.length === 0) return;
+    if (albums.length === 1) {
+      setSpinAlbumOverride(albums[0]);
+      setIsSpinning(true);
+      return;
+    }
+    const currentKey = featuredAlbum ? getAlbumKey(featuredAlbum) : '';
+    const candidates = albums.filter((a) => getAlbumKey(a) !== currentKey);
+    const pick = candidates[Math.floor(Math.random() * candidates.length)] ?? albums[0];
+    setSpinAlbumOverride(pick);
+    setIsSpinning(true);
+  };
+
+  // Fetch first-track 30s iTunes preview for the Spinning Now featured album
+  useEffect(() => {
+    const audio = spinAudioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    setSpinPreview(null);
+    setSpinAudioPlaying(false);
+    setSpinAutoplayBlocked(false);
+    setSpinProgress(0);
+
+    if (!featuredAlbum) return;
+
+    const controller = new AbortController();
+    fetchFirstTrackPreview(
+      String(featuredAlbum.Album),
+      featuredAlbum.Artist,
+      featuredAlbum.AppleMusicLink,
+      controller.signal
+    )
+      .then((res) => {
+        if (!controller.signal.aborted && res) {
+          setSpinPreview(res);
+        }
+      })
+      .catch(() => {
+        // Silently ignore preview lookup failures on dashboard widget
+      });
+
+    return () => {
+      controller.abort();
+      if (spinAudioRef.current) {
+        spinAudioRef.current.pause();
+      }
+    };
+  }, [featuredAlbum]);
+
+  // Auto-play / pause Spinning Now audio in sync with isSpinning & modal state
+  useEffect(() => {
+    const audio = spinAudioRef.current;
+    if (!audio || !spinPreview?.previewUrl) return;
+
+    if (audio.src !== spinPreview.previewUrl) {
+      audio.src = spinPreview.previewUrl;
+      audio.currentTime = 0;
+    }
+    audio.muted = spinMuted;
+    audio.volume = spinVolume;
+
+    if (isSpinning && !inspectedAlbum) {
+      const p = audio.play();
+      if (p !== undefined) {
+        p.then(() => {
+          setSpinAudioPlaying(true);
+          setSpinAutoplayBlocked(false);
+        }).catch(() => {
+          setSpinAudioPlaying(false);
+          setSpinAutoplayBlocked(true);
+        });
+      }
+    } else {
+      audio.pause();
+      setSpinAudioPlaying(false);
+    }
+  }, [spinPreview?.previewUrl, isSpinning, inspectedAlbum]);
+
+  useEffect(() => {
+    saveMutePref(spinMuted);
+    if (spinAudioRef.current) {
+      spinAudioRef.current.muted = spinMuted;
+    }
+  }, [spinMuted]);
+
+  useEffect(() => {
+    saveVolumePref(spinVolume);
+    if (spinAudioRef.current) {
+      spinAudioRef.current.volume = spinVolume;
+    }
+  }, [spinVolume]);
+
+  const handleToggleSpin = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const audio = spinAudioRef.current;
+    if (isSpinning && spinAutoplayBlocked && audio && spinPreview?.previewUrl) {
+      // If spinning visually but browser blocked autoplay, clicking starts audio immediately
+      audio
+        .play()
+        .then(() => {
+          setSpinAudioPlaying(true);
+          setSpinAutoplayBlocked(false);
+        })
+        .catch(() => {});
+      return;
+    }
+    setIsSpinning((s) => !s);
+  };
 
   // Keep drawing canvas 1:1 square pixels matched to board size
   useEffect(() => {
@@ -750,90 +883,248 @@ export default function DashboardStudioShowcase({
         {/* Content Grid: Spinning Now Turntable (B5) + Highlighted Albums Shelf (B1/B2) */}
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           {/* B5: Spinning Now Featured Vinyl Widget */}
-          <div className="lg:col-span-4 flex flex-col items-center text-center bg-black/35 backdrop-blur-md rounded-2xl border border-white/10 p-5">
-            <div className="flex items-center justify-between w-full mb-3">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+              if (!isTurntableDragOver) setIsTurntableDragOver(true);
+            }}
+            onDragLeave={() => setIsTurntableDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsTurntableDragOver(false);
+              const droppedKey = e.dataTransfer.getData('text/plain');
+              const droppedAlbum = albumMap.get(droppedKey);
+              if (droppedAlbum) {
+                setSpinAlbumOverride(droppedAlbum);
+                setIsSpinning(true);
+              }
+            }}
+            className={`lg:col-span-5 relative flex flex-col items-center text-center bg-black/35 backdrop-blur-md rounded-2xl border p-6 transition-all ${
+              isTurntableDragOver
+                ? 'border-[color:var(--accent-primary)] ring-2 ring-[color:var(--accent-primary)]/40 bg-black/55 scale-[1.01]'
+                : 'border-white/10'
+            }`}
+          >
+            {isTurntableDragOver && (
+              <div className="absolute inset-0 z-30 rounded-2xl bg-black/70 backdrop-blur-sm flex flex-col items-center justify-center pointer-events-none">
+                <Disc3 className="w-10 h-10 text-[color:var(--accent-primary)] animate-spin mb-2" />
+                <p className="text-xs font-bold uppercase tracking-widest text-white">
+                  Drop Record to Spin
+                </p>
+              </div>
+            )}
+
+            <audio
+              ref={spinAudioRef}
+              onTimeUpdate={(e) => {
+                const dur = e.currentTarget.duration || 30;
+                setSpinProgress(Math.min(100, (e.currentTarget.currentTime / dur) * 100));
+              }}
+              onEnded={() => {
+                setSpinAudioPlaying(false);
+                setSpinProgress(0);
+              }}
+            />
+            <div className="flex items-center justify-between w-full mb-3 gap-2">
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-[color:var(--accent-primary)]">
                 Spinning Now
               </span>
               {featuredAlbum && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSpinning((s) => !s);
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
-                >
-                  {isSpinning ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5" />}
-                  {isSpinning ? 'Pause' : 'Spin'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {albums.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={handleShuffleSpin}
+                      title="Spin random album"
+                      aria-label="Spin random album"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
+                    >
+                      <Shuffle className="w-2.5 h-2.5" />
+                      Random
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleToggleSpin}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
+                  >
+                    {isSpinning && !spinAutoplayBlocked ? (
+                      <Pause className="w-2.5 h-2.5" />
+                    ) : (
+                      <Play className="w-2.5 h-2.5" />
+                    )}
+                    {isSpinning && !spinAutoplayBlocked ? 'Pause' : 'Play'}
+                  </button>
+                </div>
               )}
             </div>
 
             {featuredAlbum ? (
               <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsSpinning((s) => !s);
-                  }}
-                  className="relative w-32 h-32 my-1 cursor-pointer group"
-                  title="Click to spin / pause"
-                >
-                  <motion.div
-                    animate={isSpinning ? { rotate: 360 } : { rotate: 0 }}
-                    transition={
-                      isSpinning
-                        ? { repeat: Infinity, ease: 'linear', duration: 6 }
-                        : { duration: 0.4 }
+                <div className="relative my-2 flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={handleToggleSpin}
+                    className="relative w-48 h-48 sm:w-56 sm:h-56 cursor-pointer group"
+                    title={
+                      spinAutoplayBlocked
+                        ? 'Click to play 30s preview'
+                        : 'Click to spin / pause'
                     }
-                    className="w-full h-full rounded-full relative shadow-2xl border border-white/15 flex items-center justify-center"
-                    style={{
-                      background:
-                        'radial-gradient(circle, #2a2a30 0%, #141418 55%, #0c0c0f 100%)',
-                    }}
                   >
-                    <div className="absolute inset-3 rounded-full border border-white/[0.06]" />
-                    <div className="absolute inset-6 rounded-full border border-white/[0.06]" />
-                    <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-white/20 shadow-lg">
-                      {featuredAlbum.CoverArt && featuredAlbum.CoverArt !== 'Not Found' ? (
-                        <img
-                          src={featuredAlbum.CoverArt}
-                          alt={String(featuredAlbum.Album)}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div
-                          className="w-full h-full flex items-center justify-center"
-                          style={{
-                            background: `linear-gradient(135deg, ${accentPrimary}, ${accentSecondary})`,
-                          }}
-                        >
-                          <Disc3 className="w-5 h-5 text-white" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="absolute w-2.5 h-2.5 rounded-full bg-[#111] border border-white/30" />
-                  </motion.div>
-                </button>
+                    <motion.div
+                      animate={isSpinning ? { rotate: 360 } : { rotate: 0 }}
+                      transition={
+                        isSpinning
+                          ? { repeat: Infinity, ease: 'linear', duration: 6 }
+                          : { duration: 0.4 }
+                      }
+                      className="w-full h-full rounded-full relative shadow-2xl border border-white/15 flex items-center justify-center"
+                      style={{
+                        background:
+                          'radial-gradient(circle, #2a2a30 0%, #141418 55%, #0c0c0f 100%)',
+                      }}
+                    >
+                      <div className="absolute inset-3 rounded-full border border-white/[0.06]" />
+                      <div className="absolute inset-6 rounded-full border border-white/[0.06]" />
+                      <div className="absolute inset-10 rounded-full border border-white/[0.05]" />
+                      <div className="absolute inset-14 rounded-full border border-white/[0.05]" />
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-2 border-white/20 shadow-lg">
+                        {featuredAlbum.CoverArt && featuredAlbum.CoverArt !== 'Not Found' ? (
+                          <img
+                            src={featuredAlbum.CoverArt}
+                            alt={String(featuredAlbum.Album)}
+                            className="w-full h-full object-cover"
+                            draggable={false}
+                          />
+                        ) : (
+                          <div
+                            className="w-full h-full flex items-center justify-center"
+                            style={{
+                              background: `linear-gradient(135deg, ${accentPrimary}, ${accentSecondary})`,
+                            }}
+                          >
+                            <Disc3 className="w-7 h-7 text-white" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="absolute w-3.5 h-3.5 rounded-full bg-[#111] border border-white/30" />
+                    </motion.div>
+                  </button>
 
-                <p className="text-sm font-bold text-white mt-2 line-clamp-1">
+                  {/* Animated Turntable Tonearm + Needle Drop */}
+                  <motion.div
+                    initial={false}
+                    animate={{ rotate: isSpinning ? 22 : 2 }}
+                    transition={{ type: 'spring', stiffness: 140, damping: 18 }}
+                    style={{ transformOrigin: '14px 14px' }}
+                    className="pointer-events-none absolute -top-1 -right-3 sm:-right-4 w-10 h-32 sm:h-36 z-20"
+                  >
+                    {/* Pivot base */}
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-zinc-600 to-zinc-900 border border-white/25 shadow-lg flex items-center justify-center">
+                      <div className="w-2.5 h-2.5 rounded-full bg-zinc-300/70" />
+                    </div>
+                    {/* Tonearm shaft */}
+                    <div className="w-1 h-24 sm:h-28 bg-gradient-to-b from-zinc-300 via-zinc-400 to-zinc-500 rounded-full mx-auto -mt-1 shadow-md" />
+                    {/* Headshell & needle cartridge */}
+                    <div className="w-3 h-4 bg-zinc-800 border border-white/30 rounded-sm mx-auto -mt-1 shadow-md relative">
+                      <div
+                        className="w-1 h-1 rounded-full mx-auto mt-1"
+                        style={{ background: isSpinning ? accentPrimary : '#888' }}
+                      />
+                    </div>
+                  </motion.div>
+                </div>
+
+                <p className="text-base font-bold text-white mt-2 line-clamp-1">
                   {String(featuredAlbum.Album)}
                 </p>
-                <p className="text-xs text-white/55 truncate max-w-full">
-                  {featuredAlbum.Artist} · ★ {featuredAlbum.Rating.toFixed(1)}
-                </p>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setInspectedAlbum(featuredAlbum);
-                  }}
-                  className="mt-3 text-[11px] font-semibold text-[color:var(--accent-primary)] hover:underline cursor-pointer"
-                >
-                  Inspect Record →
-                </button>
+                <div className="flex items-center justify-center gap-2 mt-0.5 max-w-full">
+                  <p className="text-xs text-white/55 truncate">
+                    {featuredAlbum.Artist}
+                  </p>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/10 text-white shrink-0">
+                    <Star className="w-2.5 h-2.5 text-[color:var(--accent-primary)] fill-[color:var(--accent-primary)]" />
+                    {featuredAlbum.Rating.toFixed(1)}
+                  </span>
+                </div>
+
+                {/* Audio Preview + Persistent Volume Controls */}
+                <div className="w-full max-w-[240px] mt-2.5">
+                  {spinPreview && (
+                    <>
+                      <div className="flex items-center justify-center gap-1 text-[10px] text-white/60 truncate">
+                        <Music2 className="w-3 h-3 text-[color:var(--accent-primary)] shrink-0" />
+                        <span className="truncate">
+                          {spinAutoplayBlocked
+                            ? `Click record to play: ${spinPreview.trackName}`
+                            : spinAudioPlaying
+                              ? `30s Preview: ${spinPreview.trackName}`
+                              : spinPreview.trackName}
+                        </span>
+                      </div>
+                      <div className="h-1 bg-white/10 rounded-full overflow-hidden mt-1.5">
+                        <div
+                          className="h-full rounded-full transition-[width] duration-150"
+                          style={{ width: `${spinProgress}%`, background: accentPrimary }}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="flex items-center justify-center gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSpinMuted((m) => !m);
+                      }}
+                      title={spinMuted ? 'Unmute preview' : 'Mute preview'}
+                      aria-label={spinMuted ? 'Unmute preview' : 'Mute preview'}
+                      className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
+                    >
+                      {spinMuted || spinVolume === 0 ? (
+                        <VolumeX className="w-3 h-3" />
+                      ) : (
+                        <Volume2 className="w-3 h-3" />
+                      )}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={spinMuted ? 0 : spinVolume}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setSpinVolume(next);
+                        if (next > 0 && spinMuted) setSpinMuted(false);
+                      }}
+                      aria-label="Turntable preview volume"
+                      className="w-24 accent-[color:var(--accent-primary)] cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-2.5 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectedAlbum(featuredAlbum);
+                    }}
+                    className="text-[11px] font-semibold text-[color:var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    Inspect Record →
+                  </button>
+                  {highlightedAlbums.length > 0 && (
+                    <span className="text-[10px] text-white/35 hidden sm:inline">
+                      · Drag any album here
+                    </span>
+                  )}
+                </div>
               </>
             ) : (
               <div className="py-6 text-center">
@@ -852,7 +1143,7 @@ export default function DashboardStudioShowcase({
           </div>
 
           {/* B1 & B2: Highlighted Albums Shelf */}
-          <div className="lg:col-span-8">
+          <div className="lg:col-span-7">
             {albums.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-white/15 bg-black/25 p-8 text-center">
                 <Music className="w-8 h-8 text-white/25 mx-auto mb-2" />
@@ -921,10 +1212,17 @@ export default function DashboardStudioShowcase({
                       )}
 
                       <div
+                        draggable={!customizeMode}
+                        onDragStart={(e) => {
+                          if (customizeMode) return;
+                          e.dataTransfer.setData('text/plain', key);
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (!customizeMode) setInspectedAlbum(album);
                         }}
+                        title={!customizeMode ? 'Click to inspect or drag onto turntable' : undefined}
                         className={`relative z-10 overflow-hidden transition-all cursor-pointer ${
                           frame === 'polaroid'
                             ? 'bg-[#f4f1ea] p-2 pb-6 rounded-sm shadow-xl text-neutral-900'
@@ -1129,91 +1427,13 @@ export default function DashboardStudioShowcase({
       </AnimatePresence>
 
       {/* Album Inspect Modal */}
-      <AnimatePresence>
-        {inspectedAlbum && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
-            onClick={() => setInspectedAlbum(null)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 14 }}
-              className="w-full max-w-md rounded-2xl border border-white/15 bg-[#131318] p-6 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start gap-4 mb-4">
-                <div className="w-20 h-20 rounded-xl overflow-hidden border border-white/15 shrink-0 bg-white/5">
-                  {inspectedAlbum.CoverArt && inspectedAlbum.CoverArt !== 'Not Found' ? (
-                    <img
-                      src={inspectedAlbum.CoverArt}
-                      alt={String(inspectedAlbum.Album)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Disc3 className="w-8 h-8 m-6 text-white/30" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-lg font-bold text-white leading-tight">
-                    {String(inspectedAlbum.Album)}
-                  </h3>
-                  <p className="text-sm font-semibold text-[color:var(--accent-primary)] mt-0.5">
-                    {inspectedAlbum.Artist}
-                  </p>
-                  <div className="flex flex-wrap gap-2 mt-2 text-xs text-white/60">
-                    <span className="inline-flex items-center gap-1">
-                      <Star className="w-3.5 h-3.5 text-[color:var(--accent-primary)]" />
-                      {inspectedAlbum.Rating.toFixed(1)}/10
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {inspectedAlbum['Release Year']}
-                    </span>
-                    {inspectedAlbum.Length && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {inspectedAlbum.Length}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setInspectedAlbum(null)}
-                  className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <ViewingPlatformButtons
-                albumName={String(inspectedAlbum.Album)}
-                artistName={inspectedAlbum.Artist}
-                appleMusicLink={inspectedAlbum.AppleMusicLink}
-              />
-
-              <div className="mt-4 pt-4 border-t border-white/10 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = inspectedAlbum;
-                    setInspectedAlbum(null);
-                    navigate('/add', { state: { editAlbum: target } });
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white cursor-pointer"
-                  style={{ background: accentPrimary }}
-                >
-                  Edit in Collection
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <AlbumDetailModal
+        album={inspectedAlbum}
+        onClose={() => setInspectedAlbum(null)}
+        onEdit={(target) => navigate('/add', { state: { editAlbum: target } })}
+        accentColor={accentPrimary}
+        allAlbums={albums}
+      />
     </section>
   );
 }

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import BackToDashboard from '../components/BackToDashboard';
+import AlbumDetailModal from '../components/AlbumDetailModal';
 import type { AlbumEntry } from '../types/album';
 import rawAlbumData from '../data/Album-Data.json';
 
@@ -205,6 +206,7 @@ const RatingsChart = ({ albums }: { albums: AlbumEntry[] }) => {
 const AlbumList = ({ albums }: { albums: AlbumEntry[] }) => {
   const [sortBy, setSortBy] = useState<SortOption>('rating');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const filteredAndSorted = useMemo(() => {
     const query = searchQuery.toLowerCase();
@@ -282,7 +284,8 @@ const AlbumList = ({ albums }: { albums: AlbumEntry[] }) => {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.95 }}
                 transition={{ duration: 0.2, delay: idx > 20 ? 0 : idx * 0.05 }}
-                className="glass-panel p-3 rounded-2xl flex gap-4 items-center group hover:bg-white/10 transition-colors"
+                onClick={() => setSelectedIdx(idx)}
+                className="glass-panel p-3 rounded-2xl flex gap-4 items-center group hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden flex-shrink-0">
                   {hasCover ? (
@@ -333,6 +336,31 @@ const AlbumList = ({ albums }: { albums: AlbumEntry[] }) => {
           )}
         </AnimatePresence>
       </div>
+
+      {(() => {
+        const selectedAlbum = selectedIdx !== null ? filteredAndSorted[selectedIdx] ?? null : null;
+        const selectedRank = selectedAlbum
+          ? albums.findIndex((a) => a.Album === selectedAlbum.Album && a.Artist === selectedAlbum.Artist) + 1
+          : undefined;
+        return (
+          <AlbumDetailModal
+            album={selectedAlbum}
+            onClose={() => setSelectedIdx(null)}
+            allAlbums={albums}
+            rank={selectedRank && selectedRank > 0 ? selectedRank : undefined}
+            index={selectedIdx ?? undefined}
+            total={filteredAndSorted.length}
+            hasPrev={selectedIdx !== null && selectedIdx > 0}
+            hasNext={selectedIdx !== null && selectedIdx < filteredAndSorted.length - 1}
+            onPrev={() => setSelectedIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+            onNext={() =>
+              setSelectedIdx((i) =>
+                i !== null && i < filteredAndSorted.length - 1 ? i + 1 : i
+              )
+            }
+          />
+        );
+      })()}
     </div>
   );
 };

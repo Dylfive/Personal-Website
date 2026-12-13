@@ -4,17 +4,16 @@ import { useAuth } from '../contexts/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Star, Calendar, Music, Search,
-  X, ArrowLeft, AlignLeft, Trophy, Palette, Loader2, Pencil, SlidersHorizontal, RotateCcw,
+  X, ArrowLeft, AlignLeft, Trophy, Palette, Loader2, SlidersHorizontal, RotateCcw,
   LayoutGrid, FlaskConical,
 } from 'lucide-react';
 import { getUserAlbumsForProfile, getUserProfile } from '../lib/profileStore';
 import { supabase } from '../lib/supabase';
 import type { AlbumEntry } from '../types/album';
 import type { UserProfile } from '../lib/profileStore';
-import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
-import RecommendationsPanel from '../components/RecommendationsPanel';
 import BackToDashboard from '../components/BackToDashboard';
 import StudioWallPreview from '../components/StudioWallPreview';
+import AlbumDetailModal from '../components/AlbumDetailModal';
 import { normalizeWallStudioState } from '../lib/wallStudioStore';
 import type { WallStudioState } from '../types/wallStudio';
 
@@ -27,24 +26,6 @@ function generateGradient(seed: string): string {
   const h1 = Math.abs(hash % 360);
   const h2 = (h1 + 120) % 360;
   return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
-}
-
-function parseLengthToSeconds(length: string): number {
-  const parts = length.split(':').map(Number);
-  if (parts.length === 3) {
-    const asHMS = parts[0] * 3600 + parts[1] * 60 + parts[2];
-    const asMS = parts[0] * 60 + parts[1];
-    return parts[0] > 3 ? asMS : asHMS;
-  }
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return 0;
-}
-
-function formatSeconds(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
 }
 
 /** Extract dominant hue (0-360) from a cover image via hidden canvas. */
@@ -290,174 +271,10 @@ function WallTile({
   );
 }
 
-// ─── Album Detail Modal ───────────────────────────────────────────────────────
-function WallDetailModal({
-  album, albums, index, onClose, onPrev, onNext, isOwner,
-}: {
-  album: AlbumEntry;
-  albums: AlbumEntry[];
-  index: number;
-  onClose: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  isOwner: boolean;
-}) {
-  const navigate = useNavigate();
-  const hasCover = album.CoverArt && album.CoverArt !== 'Not Found';
-  const secs = parseLengthToSeconds(album.Length ?? '');
-  const color = ratingColor(album.Rating);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowLeft') onPrev();
-      if (e.key === 'ArrowRight') onNext();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [onClose, onPrev, onNext]);
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-black/85 backdrop-blur-lg"
-      />
-
-      <motion.div
-        initial={{ opacity: 0, y: 80, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 60, scale: 0.95 }}
-        transition={{ type: 'spring', damping: 30, stiffness: 340 }}
-        className="relative z-10 w-full sm:max-w-xl max-h-[92vh] sm:max-h-[88vh] overflow-y-auto rounded-t-[2rem] sm:rounded-[2rem] border border-white/10"
-        style={{ background: 'linear-gradient(180deg, #16161a 0%, #111113 100%)' }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Blurred hero */}
-        <div className="relative h-56 overflow-hidden rounded-t-[2rem] flex-shrink-0">
-          {hasCover && (
-            <img
-              src={album.CoverArt}
-              alt=""
-              aria-hidden
-              className="absolute inset-0 w-full h-full object-cover scale-125 blur-2xl opacity-35"
-            />
-          )}
-          <div
-            className="absolute inset-0"
-            style={{
-              background: hasCover
-                ? 'linear-gradient(to bottom, rgba(0,0,0,0.1) 0%, #111113 90%)'
-                : generateGradient(String(album.Album) + album.Artist),
-            }}
-          />
-
-          {/* Close + Edit buttons */}
-          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-            {isOwner && (
-              <button
-                onClick={() => { onClose(); navigate('/add', { state: { editAlbum: album } }); }}
-                className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 flex items-center justify-center text-white/60 hover:text-[color:var(--accent-primary)] hover:border-[color:var(--accent-primary)]/40 transition-colors"
-                title="Edit this album"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-black/60 backdrop-blur-sm border border-white/10 flex items-center justify-center text-white/60 hover:text-white transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Cover + title row */}
-          <div className="absolute bottom-0 left-0 right-0 flex items-end gap-4 px-5 pb-5 z-10">
-            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden flex-shrink-0 shadow-2xl border border-white/15">
-              {hasCover ? (
-                <img src={album.CoverArt} alt={String(album.Album)} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center" style={{ background: generateGradient(String(album.Album) + album.Artist) }}>
-                  <Music className="w-8 h-8 text-white/25" />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1 pb-1">
-              <h2 className="text-xl sm:text-2xl font-black text-white leading-tight line-clamp-2">{String(album.Album)}</h2>
-              <p className="text-sm font-bold mt-1 truncate" style={{ color: 'var(--accent-primary)' }}>{album.Artist}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="px-5 pb-8 pt-4">
-          <div className="flex flex-wrap gap-2 mb-5">
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border"
-              style={{ background: `${color}1a`, borderColor: `${color}40`, color }}
-            >
-              <Star className="w-3 h-3 fill-current" /> {album.Rating.toFixed(1)} / 10
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/60">
-              <Calendar className="w-3 h-3" /> {album['Release Year']}
-            </span>
-            {secs > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/60">
-                <Music className="w-3 h-3" /> {formatSeconds(secs)}
-              </span>
-            )}
-            {album.Genre && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/5 border border-white/10 text-white/50 max-w-[180px] truncate">
-                {album.Genre.split(',')[0].trim()}
-              </span>
-            )}
-            </div>
-
-          <ViewingPlatformButtons
-            albumName={String(album.Album)}
-            artistName={album.Artist}
-            appleMusicLink={album.AppleMusicLink}
-          />
-
-          <RecommendationsPanel album={album} allAlbums={albums} />
-
-          <div className="h-px bg-white/[0.06] mb-6" />
-
-          {/* Prev / Next */}
-          <div className="flex items-center justify-between">
-            <button
-              onClick={onPrev}
-              disabled={index <= 0}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-white/10 text-white/50 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-colors text-sm"
-            >
-              ← Prev
-            </button>
-            <span className="text-xs text-white/35 font-mono">{index + 1} / {albums.length}</span>
-            <button
-              onClick={onNext}
-              disabled={index >= albums.length - 1}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full border border-white/10 text-white/50 hover:text-white disabled:opacity-20 disabled:cursor-not-allowed transition-colors text-sm"
-            >
-              Next →
-            </button>
-          </div>
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-}
-
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function UserWallPage() {
   const { userId } = useParams<{ userId: string }>();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const isOwner = !!user && user.id === userId;
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -1023,19 +840,18 @@ export default function UserWallPage() {
       )}
 
       {/* Detail modal */}
-      <AnimatePresence>
-        {selectedAlbum && (
-          <WallDetailModal
-            album={selectedAlbum}
-            albums={sorted}
-            index={selectedIdx ?? 0}
-            onClose={() => setSelectedIdx(null)}
-            onPrev={() => setSelectedIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
-            onNext={() => setSelectedIdx((i) => (i !== null && i < sorted.length - 1 ? i + 1 : i))}
-            isOwner={isOwner}
-          />
-        )}
-      </AnimatePresence>
+      <AlbumDetailModal
+        album={selectedAlbum}
+        allAlbums={sorted}
+        index={selectedIdx ?? undefined}
+        total={sorted.length}
+        hasPrev={selectedIdx !== null && selectedIdx > 0}
+        hasNext={selectedIdx !== null && selectedIdx < sorted.length - 1}
+        onClose={() => setSelectedIdx(null)}
+        onPrev={() => setSelectedIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+        onNext={() => setSelectedIdx((i) => (i !== null && i < sorted.length - 1 ? i + 1 : i))}
+        onEdit={isOwner ? (target) => navigate('/add', { state: { editAlbum: target } }) : undefined}
+      />
     </div>
   );
 }

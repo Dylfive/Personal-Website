@@ -8,6 +8,7 @@ import { getUserAlbumsForProfile, setUserVisibleStats, getUserProfile, setUserBi
 import type { AlbumEntry } from '../types/album';
 import { useAuth } from '../contexts/AuthContext';
 import ThemePicker from './ThemePicker';
+import AlbumDetailModal from './AlbumDetailModal';
 
 interface UserProfileModalProps {
   userId: string;
@@ -71,12 +72,23 @@ function topArtist(albums: AlbumEntry[]): string {
 }
 
 // ─── Album Cover (mini) ───────────────────────────────────────────────────────
-function MiniCover({ album, rank }: { album: AlbumEntry; rank: number }) {
+function MiniCover({
+  album,
+  rank,
+  onClick,
+}: {
+  album: AlbumEntry;
+  rank: number;
+  onClick?: () => void;
+}) {
   const hasCover = album.CoverArt && album.CoverArt !== 'Not Found';
   const rankLabels = ['🥇', '🥈', '🥉'];
 
   return (
-    <div className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors">
+    <div
+      onClick={onClick}
+      className={`flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors ${onClick ? 'cursor-pointer' : ''}`}
+    >
       <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-shrink-0">
         {hasCover ? (
           <img
@@ -153,6 +165,7 @@ export default function UserProfileModal({
 
   const [albums, setAlbums] = useState<AlbumEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedAlbum, setSelectedAlbum] = useState<AlbumEntry | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [visibleStats, setVisibleStats] = useState<string[]>(initialVisibleStats ?? DEFAULT_VISIBLE_STATS);
   const [bio, setBio] = useState<string>(initialBio);
@@ -429,7 +442,7 @@ export default function UserProfileModal({
               ) : top3.length > 0 ? (
                 <div className="flex flex-col gap-2">
                   {top3.map((album, i) => (
-                    <MiniCover key={i} album={album} rank={i} />
+                    <MiniCover key={i} album={album} rank={i} onClick={() => setSelectedAlbum(album)} />
                   ))}
                 </div>
               ) : (
@@ -447,13 +460,16 @@ export default function UserProfileModal({
                   Detailed Stats
                 </h3>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  {isVisible('highestRated') && (
-                    <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+                  {isVisible('highestRated') && highest && (
+                    <div
+                      onClick={() => setSelectedAlbum(highest)}
+                      className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors cursor-pointer"
+                    >
                       <p className="text-[10px] uppercase tracking-widest text-white/35 font-bold mb-1">
                         Highest Rated
                       </p>
-                      <p className="text-white font-semibold truncate">{String(highest?.Album)}</p>
-                      <p className="text-white/40 text-xs truncate">{highest?.Artist} · {highest?.Rating}/10</p>
+                      <p className="text-white font-semibold truncate">{String(highest.Album)}</p>
+                      <p className="text-white/40 text-xs truncate">{highest.Artist} · {highest.Rating}/10</p>
                     </div>
                   )}
 
@@ -468,7 +484,10 @@ export default function UserProfileModal({
                   )}
 
                   {isVisible('lowestRated') && lowest && (
-                    <div className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+                    <div
+                      onClick={() => setSelectedAlbum(lowest)}
+                      className="p-3 rounded-xl bg-white/[0.04] border border-white/[0.07] hover:bg-white/[0.07] transition-colors cursor-pointer"
+                    >
                       <p className="text-[10px] uppercase tracking-widest text-white/35 font-bold mb-1">
                         Lowest Rated
                       </p>
@@ -492,6 +511,13 @@ export default function UserProfileModal({
           </div>
         </motion.div>
       </motion.div>
+
+      <AlbumDetailModal
+        album={selectedAlbum}
+        onClose={() => setSelectedAlbum(null)}
+        allAlbums={albums}
+        onEdit={isOwner ? (target) => navigate('/add', { state: { editAlbum: target } }) : undefined}
+      />
     </AnimatePresence>
   );
 }
