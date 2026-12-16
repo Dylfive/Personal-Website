@@ -31,6 +31,7 @@ interface WallAlbumItemProps {
   pixelateStrength: number;
   theme: PixelThemeTokens;
   canvasRef: React.RefObject<HTMLDivElement | null>;
+  rotated90?: boolean;
   onSelect: () => void;
   onUpdate: (patch: Partial<WallItem>) => void;
   onBringForward: () => void;
@@ -188,6 +189,7 @@ export default function WallAlbumItem({
   pixelateStrength,
   theme,
   canvasRef,
+  rotated90 = false,
   onSelect,
   onUpdate,
   onBringForward,
@@ -219,8 +221,14 @@ export default function WallAlbumItem({
     onDragStateChange(true);
 
     const handleMove = (ev: PointerEvent) => {
-      const dxPct = ((ev.clientX - startX) / rect.width) * 100;
-      const dyPct = ((ev.clientY - startY) / rect.height) * 100;
+      const dxScreen = ev.clientX - startX;
+      const dyScreen = ev.clientY - startY;
+      const dxPct = rotated90
+        ? (dyScreen / Math.max(rect.height, 1)) * 100
+        : (dxScreen / Math.max(rect.width, 1)) * 100;
+      const dyPct = rotated90
+        ? -(dxScreen / Math.max(rect.width, 1)) * 100
+        : (dyScreen / Math.max(rect.height, 1)) * 100;
       let nextX = Math.max(4, Math.min(96, origX + dxPct));
       let nextY = Math.max(6, Math.min(94, origY + dyPct));
 
@@ -240,10 +248,12 @@ export default function WallAlbumItem({
       onDragStateChange(false);
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
   const handlePointerDownRotate = (e: React.PointerEvent) => {
@@ -256,9 +266,9 @@ export default function WallAlbumItem({
 
     const handleMove = (ev: PointerEvent) => {
       const rad = Math.atan2(ev.clientY - cy, ev.clientX - cx);
-      let deg = Math.round((rad * 180) / Math.PI + 90);
-      if (deg > 180) deg -= 360;
-      if (deg < -180) deg += 360;
+      let deg = Math.round((rad * 180) / Math.PI + 90) - (rotated90 ? 90 : 0);
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
       if (Math.abs(deg) <= 3) deg = 0;
       onUpdate({ rotation: deg });
     };
@@ -266,10 +276,12 @@ export default function WallAlbumItem({
     const handleUp = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
   const cycleFrameOverride = (e: React.MouseEvent) => {
@@ -291,7 +303,7 @@ export default function WallAlbumItem({
         transform: `translate(-50%, -50%) rotate(${item.rotation}deg) scale(${item.scale})`,
         width: `${baseSizePx}px`,
       }}
-      className={`absolute select-none group ${
+      className={`absolute select-none touch-none group ${
         isDragging ? 'cursor-grabbing' : 'cursor-grab'
       }`}
     >
@@ -305,7 +317,7 @@ export default function WallAlbumItem({
               onUpdate({ rotation: 0 });
             }}
             title="Drag to rotate (double-click to reset 0°)"
-            className="absolute -top-8 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-ew-resize z-30"
+            className="absolute -top-8 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-ew-resize touch-none z-30"
           >
             <div
               className="w-6 h-6 flex items-center justify-center"

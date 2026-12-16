@@ -10,6 +10,8 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import type { AlbumEntry } from '../../types/album';
 import type {
@@ -18,7 +20,13 @@ import type {
   WallItem,
   WallSticker,
 } from '../../types/wallStudio';
-import { MAX_WALL_ALBUMS } from '../../types/wallStudio';
+import {
+  MAX_WALL_ALBUMS,
+  WALL_STAGE_WIDTH,
+  WALL_STAGE_HEIGHT,
+  WALL_DRAW_GRID_W,
+  WALL_DRAW_GRID_H,
+} from '../../types/wallStudio';
 import WallBackgroundLayer from './WallBackgrounds';
 import WallAlbumItem from './WallAlbumItem';
 import PixelStickerItem from './PixelStickerItem';
@@ -26,8 +34,6 @@ import type { PixelThemeTokens } from './pixelTheme';
 import { pixelShadow } from './pixelTheme';
 
 type CanvasTool = 'select' | 'pan' | 'draw' | 'erase';
-
-const PIXEL_CELL_PX = 8;
 
 const DRAW_COLORS = [
   '#ff4d79',
@@ -87,14 +93,19 @@ export default function WallCanvas({
   const [isDraggingAny, setIsDraggingAny] = useState(false);
   const [tool, setTool] = useState<CanvasTool>('select');
 
-  // Camera state
+  // Camera & responsive fit-scale state
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
+  const [horizontalOpen, setHorizontalOpen] = useState(false);
+  const [winSize, setWinSize] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+  const [vpSize, setVpSize] = useState({ w: WALL_STAGE_WIDTH, h: WALL_STAGE_HEIGHT });
 
-  // Pixel drawing state
-  const [drawGrid, setDrawGrid] = useState({ w: 120, h: 80 });
+  // Pixel drawing state (fixed canonical resolution so drawings never warp)
   const [drawColor, setDrawColor] = useState('#ff4d79');
   const [brushSize, setBrushSize] = useState<1 | 2 | 3>(1);
   const [undoStack, setUndoStack] = useState<(string | undefined)[]>([]);
@@ -102,25 +113,68 @@ export default function WallCanvas({
   const lastPixelRef = useRef<{ x: number; y: number } | null>(null);
   const lastLoadedUrlRef = useRef<string | undefined>(undefined);
 
-  // Keep drawing canvas aspect ratio matched to the stage so pixels are 1:1 squares
+  const rotated90 = horizontalOpen && winSize.h > winSize.w;
+  const fitScale = Math.max(
+    0.15,
+    Math.min(vpSize.w / WALL_STAGE_WIDTH, vpSize.h / WALL_STAGE_HEIGHT)
+  );
+
+  // Track viewport container dimensions so the fixed 1200x720 stage scales proportionally
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-
-    const updateSize = () => {
-      const cw = stage.clientWidth;
-      const ch = stage.clientHeight;
-      if (cw <= 0 || ch <= 0) return;
-      const nextW = Math.max(40, Math.round(cw / PIXEL_CELL_PX));
-      const nextH = Math.max(30, Math.round(ch / PIXEL_CELL_PX));
-      setDrawGrid((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const update = () => {
+      const w = vp.clientWidth;
+      const h = vp.clientHeight;
+      if (w > 0 && h > 0) {
+        setVpSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+      }
     };
-
-    updateSize();
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(stage);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(vp);
     return () => ro.disconnect();
+  }, [horizontalOpen, rotated90]);
+
+  // Track window dimensions and lock body scroll during horizontal fullscreen view
+  useEffect(() => {
+    const updateWin = () => setWinSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', updateWin);
+    window.addEventListener('orientationchange', updateWin);
+    return () => {
+      window.removeEventListener('resize', updateWin);
+      window.removeEventListener('orientationchange', updateWin);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!horizontalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHorizontalOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [horizontalOpen]);
+
+  const toggleHorizontalView = () => {
+    setHorizontalOpen((prev) => {
+      const next = !prev;
+      setPan({ x: 0, y: 0 });
+      setZoom(1);
+      if (next && typeof screen !== 'undefined') {
+        const orientation = screen.orientation as ScreenOrientation & {
+          lock?: (orientation: string) => Promise<void>;
+        };
+        orientation?.lock?.('landscape')?.catch(() => {});
+      }
+      return next;
+    });
+  };
 
   // Spacebar shortcut for temporary pan mode
   useEffect(() => {
@@ -140,26 +194,31 @@ export default function WallCanvas({
     };
   }, []);
 
-  // Sync persisted drawing data URL into the square-pixel canvas
+  // Sync persisted drawing data URL into the canonical square-pixel canvas
   useEffect(() => {
     const canvas = drawCanvasRef.current;
     if (!canvas) return;
-    lastLoadedUrlRef.current = wallDrawingDataUrl;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, drawGrid.w, drawGrid.h);
 
-    if (!wallDrawingDataUrl) return;
+    if (!wallDrawingDataUrl) {
+      lastLoadedUrlRef.current = undefined;
+      ctx.clearRect(0, 0, WALL_DRAW_GRID_W, WALL_DRAW_GRID_H);
+      return;
+    }
+
+    if (lastLoadedUrlRef.current === wallDrawingDataUrl) return;
+    lastLoadedUrlRef.current = wallDrawingDataUrl;
+
     const img = new Image();
     img.onload = () => {
       ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, drawGrid.w, drawGrid.h);
-      ctx.drawImage(img, 0, 0, drawGrid.w, drawGrid.h);
+      ctx.clearRect(0, 0, WALL_DRAW_GRID_W, WALL_DRAW_GRID_H);
+      ctx.drawImage(img, 0, 0, WALL_DRAW_GRID_W, WALL_DRAW_GRID_H);
     };
     img.src = wallDrawingDataUrl;
-  }, [wallDrawingDataUrl, drawGrid.w, drawGrid.h]);
+  }, [wallDrawingDataUrl]);
 
   const effectivePanMode = tool === 'pan' || spacePressed;
 
@@ -177,9 +236,13 @@ export default function WallCanvas({
     const origPan = { ...pan };
 
     const handleMove = (ev: PointerEvent) => {
+      const dxScreen = ev.clientX - startX;
+      const dyScreen = ev.clientY - startY;
+      const dx = rotated90 ? dyScreen : dxScreen;
+      const dy = rotated90 ? -dxScreen : dyScreen;
       setPan({
-        x: Math.round(origPan.x + (ev.clientX - startX)),
-        y: Math.round(origPan.y + (ev.clientY - startY)),
+        x: Math.round(origPan.x + dx),
+        y: Math.round(origPan.y + dy),
       });
     };
 
@@ -187,10 +250,12 @@ export default function WallCanvas({
       setIsPanning(false);
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
     };
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -210,11 +275,17 @@ export default function WallCanvas({
     const canvas = drawCanvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const gx = Math.floor(((clientX - rect.left) / rect.width) * drawGrid.w);
-    const gy = Math.floor(((clientY - rect.top) / rect.height) * drawGrid.h);
+    const nx = rotated90
+      ? (clientY - rect.top) / Math.max(rect.height, 1)
+      : (clientX - rect.left) / Math.max(rect.width, 1);
+    const ny = rotated90
+      ? 1 - (clientX - rect.left) / Math.max(rect.width, 1)
+      : (clientY - rect.top) / Math.max(rect.height, 1);
+    const gx = Math.floor(nx * WALL_DRAW_GRID_W);
+    const gy = Math.floor(ny * WALL_DRAW_GRID_H);
     return {
-      x: Math.max(0, Math.min(drawGrid.w - 1, gx)),
-      y: Math.max(0, Math.min(drawGrid.h - 1, gy)),
+      x: Math.max(0, Math.min(WALL_DRAW_GRID_W - 1, gx)),
+      y: Math.max(0, Math.min(WALL_DRAW_GRID_H - 1, gy)),
     };
   };
 
@@ -316,12 +387,12 @@ export default function WallCanvas({
     setUndoStack((s) => [...s.slice(-19), wallDrawingDataUrl]);
     const canvas = drawCanvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (ctx) ctx.clearRect(0, 0, drawGrid.w, drawGrid.h);
+    if (ctx) ctx.clearRect(0, 0, WALL_DRAW_GRID_W, WALL_DRAW_GRID_H);
     lastLoadedUrlRef.current = undefined;
     onUpdateDrawing(undefined);
   };
 
-  return (
+  const viewportContent = (
     <div
       ref={viewportRef}
       onPointerDown={handleViewportPointerDown}
@@ -332,7 +403,11 @@ export default function WallCanvas({
           onSelectStickerId(null);
         }
       }}
-      className={`relative w-full h-[540px] sm:h-[600px] lg:h-[640px] overflow-hidden select-none bg-[#0b0b10] ${
+      className={`relative overflow-hidden select-none bg-[#0b0b10] flex items-center justify-center ${
+        horizontalOpen ? 'w-full h-full' : 'w-full'
+      } ${
+        effectivePanMode || tool === 'draw' || tool === 'erase' ? 'touch-none' : ''
+      } ${
         effectivePanMode
           ? isPanning
             ? 'cursor-grabbing'
@@ -342,16 +417,24 @@ export default function WallCanvas({
           : ''
       }`}
       style={{
+        ...(horizontalOpen
+          ? {}
+          : {
+              aspectRatio: `${WALL_STAGE_WIDTH} / ${WALL_STAGE_HEIGHT}`,
+              maxHeight: '76vh',
+            }),
         border: `4px solid ${theme.shellBorder}`,
-        boxShadow: pixelShadow(theme.shellBorder, 6),
+        boxShadow: horizontalOpen ? 'none' : pixelShadow(theme.shellBorder, 6),
       }}
     >
-      {/* ── Camera-Transformed Wall Stage ── */}
+      {/* ── Fixed Canonical 1200x720 Wall Stage (Zero Warping Across Devices) ── */}
       <div
         ref={stageRef}
-        className="relative w-full h-full"
+        className="relative flex-shrink-0"
         style={{
-          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          width: `${WALL_STAGE_WIDTH}px`,
+          height: `${WALL_STAGE_HEIGHT}px`,
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${fitScale * zoom})`,
           transformOrigin: 'center center',
         }}
       >
@@ -431,6 +514,7 @@ export default function WallCanvas({
               pixelateStrength={customization.pixelateStrength ?? 50}
               theme={theme}
               canvasRef={stageRef}
+              rotated90={rotated90}
               onSelect={() => {
                 if (tool !== 'select' || effectivePanMode) return;
                 onSelectStickerId(null);
@@ -454,6 +538,7 @@ export default function WallCanvas({
             borderColor={theme.shellBorder}
             accentColor={theme.accent}
             canvasRef={stageRef}
+            rotated90={rotated90}
             onSelect={() => {
               if (tool !== 'select' || effectivePanMode) return;
               onSelectKey(null);
@@ -464,11 +549,11 @@ export default function WallCanvas({
           />
         ))}
 
-        {/* Whole-Wall Pixel Art Drawing Layer */}
+        {/* Whole-Wall Pixel Art Drawing Layer (canonical 150x90 grid) */}
         <canvas
           ref={drawCanvasRef}
-          width={drawGrid.w}
-          height={drawGrid.h}
+          width={WALL_DRAW_GRID_W}
+          height={WALL_DRAW_GRID_H}
           onPointerDown={handleDrawPointerDown}
           onPointerMove={handleDrawPointerMove}
           onPointerUp={commitDrawing}
@@ -514,11 +599,11 @@ export default function WallCanvas({
         </span>
       </div>
 
-      {/* Top-right Mode Toolbar (Select / Pan / Draw / Erase) */}
+      {/* Top-right Mode Toolbar (Select / Pan / Draw / Erase / Horizontal) */}
       <div
         onClick={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute top-3 right-3 z-[700] flex flex-wrap items-center gap-1 p-1"
+        className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-[700] flex flex-wrap items-center gap-1 p-1"
         style={{
           backgroundColor: theme.shellBg,
           border: `3px solid ${theme.shellBorder}`,
@@ -557,6 +642,21 @@ export default function WallCanvas({
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={toggleHorizontalView}
+          className="flex items-center gap-1 px-2 py-1 text-xs cursor-pointer"
+          style={{
+            fontFamily: '"VT323", monospace',
+            backgroundColor: horizontalOpen ? theme.accent : theme.badgeBg,
+            color: horizontalOpen ? theme.accentText : theme.textMain,
+            border: `2px solid ${theme.shellBorder}`,
+          }}
+          title={horizontalOpen ? 'Exit Horizontal View' : 'Open Wall Horizontally / Fullscreen'}
+        >
+          {horizontalOpen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          <span className="hidden sm:inline">{horizontalOpen ? 'EXIT' : 'FULL'}</span>
+        </button>
       </div>
 
       {/* Bottom-left Pixel Drawing Palette (when Draw or Erase is active) */}
@@ -706,4 +806,31 @@ export default function WallCanvas({
       </div>
     </div>
   );
+
+  if (horizontalOpen) {
+    return (
+      <div className="fixed inset-0 z-[100] bg-[#07070b] flex items-center justify-center overflow-hidden">
+        <div
+          style={
+            rotated90
+              ? {
+                  width: `${winSize.h}px`,
+                  height: `${winSize.w}px`,
+                  transform: 'rotate(90deg)',
+                  transformOrigin: 'center center',
+                  flexShrink: 0,
+                }
+              : {
+                  width: '100%',
+                  height: '100%',
+                }
+          }
+        >
+          {viewportContent}
+        </div>
+      </div>
+    );
+  }
+
+  return viewportContent;
 }

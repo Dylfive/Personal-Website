@@ -8,6 +8,7 @@ interface PixelStickerItemProps {
   canvasRef: React.RefObject<HTMLDivElement | null>;
   borderColor: string;
   accentColor: string;
+  rotated90?: boolean;
   onSelect: () => void;
   onUpdate: (patch: Partial<WallSticker>) => void;
   onRemove: () => void;
@@ -115,6 +116,7 @@ export default function PixelStickerItem({
   canvasRef,
   borderColor,
   accentColor,
+  rotated90 = false,
   onSelect,
   onUpdate,
   onRemove,
@@ -136,8 +138,14 @@ export default function PixelStickerItem({
     setDragging(true);
 
     const onMove = (ev: PointerEvent) => {
-      const dx = ((ev.clientX - startX) / rect.width) * 100;
-      const dy = ((ev.clientY - startY) / rect.height) * 100;
+      const dxScreen = ev.clientX - startX;
+      const dyScreen = ev.clientY - startY;
+      const dx = rotated90
+        ? (dyScreen / Math.max(rect.height, 1)) * 100
+        : (dxScreen / Math.max(rect.width, 1)) * 100;
+      const dy = rotated90
+        ? -(dxScreen / Math.max(rect.width, 1)) * 100
+        : (dyScreen / Math.max(rect.height, 1)) * 100;
       onUpdate({
         x: Math.max(4, Math.min(96, Math.round((origX + dx) * 10) / 10)),
         y: Math.max(4, Math.min(96, Math.round((origY + dy) * 10) / 10)),
@@ -147,9 +155,11 @@ export default function PixelStickerItem({
       setDragging(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const handleRotate = (e: React.PointerEvent) => {
@@ -161,17 +171,19 @@ export default function PixelStickerItem({
     const cy = rect.top + rect.height / 2;
     const onMove = (ev: PointerEvent) => {
       const rad = Math.atan2(ev.clientY - cy, ev.clientX - cx);
-      let deg = Math.round((rad * 180) / Math.PI + 90);
-      if (deg > 180) deg -= 360;
-      if (deg < -180) deg += 360;
+      let deg = Math.round((rad * 180) / Math.PI + 90) - (rotated90 ? 90 : 0);
+      while (deg > 180) deg -= 360;
+      while (deg < -180) deg += 360;
       onUpdate({ rotation: deg });
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   return (
@@ -185,13 +197,13 @@ export default function PixelStickerItem({
         zIndex: selected ? 998 : sticker.zIndex,
         transform: `translate(-50%, -50%) rotate(${sticker.rotation}deg) scale(${sticker.scale})`,
       }}
-      className={`absolute select-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+      className={`absolute select-none touch-none ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
     >
       {selected && (
         <>
           <div
             onPointerDown={handleRotate}
-            className="absolute -top-7 left-1/2 -translate-x-1/2 cursor-ew-resize z-30 p-1"
+            className="absolute -top-7 left-1/2 -translate-x-1/2 cursor-ew-resize touch-none z-30 p-1"
             style={{
               backgroundColor: accentColor,
               border: `2px solid ${borderColor}`,

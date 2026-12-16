@@ -38,7 +38,15 @@ export default function DashboardPage() {
 
   const [albums, setAlbums] = useState<AlbumEntry[]>([]);
   const [studio, setStudio] = useState<DashboardStudioState>(DEFAULT_DASHBOARD_STUDIO);
+  const [studioSyncStatus, setStudioSyncStatus] = useState<'synced' | 'saving' | 'local'>('local');
   const studioHydratedRef = useRef(false);
+  const skipNextStudioSaveRef = useRef(false);
+  const pendingStudioRef = useRef<DashboardStudioState | null>(null);
+  const albumsRef = useRef<AlbumEntry[]>([]);
+
+  useEffect(() => {
+    albumsRef.current = albums;
+  }, [albums]);
 
   // Bio editing (C1)
   const [bio, setBio] = useState('');
@@ -66,9 +74,11 @@ export default function DashboardPage() {
         const loadedBio = profile?.bio ?? '';
         setBio(loadedBio);
         setBioInput(loadedBio);
-        const loadedStudio = await loadDashboardStudioRemote(user.id, visible);
+        const { state: loadedStudio, synced } = await loadDashboardStudioRemote(user.id, visible);
         if (!cancelled) {
+          skipNextStudioSaveRef.current = true;
           setStudio(loadedStudio);
+          setStudioSyncStatus(synced ? 'synced' : 'local');
           studioHydratedRef.current = true;
         }
       })
@@ -82,12 +92,60 @@ export default function DashboardPage() {
   // Persist dashboard studio state locally + remote (debounced)
   useEffect(() => {
     if (!user?.id || !studioHydratedRef.current) return;
+    if (skipNextStudioSaveRef.current) {
+      skipNextStudioSaveRef.current = false;
+      return;
+    }
     saveDashboardStudioLocal(user.id, studio);
-    const timer = window.setTimeout(() => {
-      void saveDashboardStudioRemote(user.id, studio);
-    }, 500);
+    pendingStudioRef.current = studio;
+    const timer = window.setTimeout(async () => {
+      setStudioSyncStatus('saving');
+      const toSave = pendingStudioRef.current;
+      if (!toSave) return;
+      pendingStudioRef.current = null;
+      const ok = await saveDashboardStudioRemote(user.id, toSave);
+      setStudioSyncStatus(ok ? 'synced' : 'local');
+    }, 350);
     return () => window.clearTimeout(timer);
   }, [studio, user?.id]);
+
+  // Flush pending dashboard saves on background/close, and re-sync when returning to tab
+  useEffect(() => {
+    if (!user?.id) return;
+    const uid = user.id;
+
+    const flush = () => {
+      if (pendingStudioRef.current) {
+        const toSave = pendingStudioRef.current;
+        pendingStudioRef.current = null;
+        void saveDashboardStudioRemote(uid, toSave);
+      }
+    };
+
+    const handleVisibility = async () => {
+      if (document.visibilityState === 'hidden') {
+        flush();
+      } else if (document.visibilityState === 'visible' && !pendingStudioRef.current && studioHydratedRef.current) {
+        const { state: latest, synced } = await loadDashboardStudioRemote(uid, albumsRef.current);
+        if (synced) {
+          setStudio((prev) => {
+            if (JSON.stringify(prev) === JSON.stringify(latest)) return prev;
+            skipNextStudioSaveRef.current = true;
+            return latest;
+          });
+          setStudioSyncStatus('synced');
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [user?.id]);
 
   const albumCount = albums.length;
 
@@ -300,6 +358,7 @@ export default function DashboardPage() {
         <DashboardStudioShowcase
           albums={albums}
           studio={studio}
+          syncStatus={studioSyncStatus}
           accentPrimary={siteTheme.primary}
           accentSecondary={siteTheme.secondary}
           onChangeStudio={setStudio}

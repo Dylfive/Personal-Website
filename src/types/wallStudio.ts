@@ -95,8 +95,15 @@ export interface WallStudioState {
   stickers: WallSticker[];
   background: WallBackgroundConfig;
   customization: WallCustomizationConfig;
-  /** Base64 PNG data URL of the 160x100 pixel-art wall drawing overlay */
+  /** Base64 PNG data URL of the canonical pixel-art wall drawing overlay */
   wallDrawingDataUrl?: string;
 }
 
 export const MAX_WALL_ALBUMS = 24;
+
+/** Canonical Studio Wall coordinate dimensions so positions and drawings never warp across screens */
+export const WALL_STAGE_WIDTH = 1200;
+export const WALL_STAGE_HEIGHT = 720;
+export const WALL_PIXEL_CELL_PX = 8;
+export const WALL_DRAW_GRID_W = WALL_STAGE_WIDTH / WALL_PIXEL_CELL_PX; // 150
+export const WALL_DRAW_GRID_H = WALL_STAGE_HEIGHT / WALL_PIXEL_CELL_PX; // 90

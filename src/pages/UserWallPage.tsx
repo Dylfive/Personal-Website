@@ -129,11 +129,15 @@ const DEFAULT_WALL_PREFS: WallViewPrefs = {
   titleOverlay: 'hover',
 };
 
-const WALL_PREFS_STORAGE_KEY = 'album_wall_view_prefs_v1';
+function wallPrefsStorageKey(targetId?: string): string {
+  return `album_wall_view_prefs_v1_${targetId || 'guest'}`;
+}
 
-function loadWallPrefs(): WallViewPrefs {
+function loadWallPrefs(targetId?: string): WallViewPrefs {
   try {
-    const raw = localStorage.getItem(WALL_PREFS_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(wallPrefsStorageKey(targetId)) ??
+      localStorage.getItem('album_wall_view_prefs_v1');
     if (!raw) return DEFAULT_WALL_PREFS;
     const parsed = JSON.parse(raw) as Partial<WallViewPrefs> & { showRating?: boolean };
     const migrated: Partial<WallViewPrefs> = { ...parsed };
@@ -286,7 +290,8 @@ export default function UserWallPage() {
   const [hues, setHues] = useState<Map<string, number>>(new Map());
   const [colorExtracting, setColorExtracting] = useState(false);
   const extractionStarted = useRef(false);
-  const [prefs, setPrefs] = useState<WallViewPrefs>(loadWallPrefs);
+  const prefsTargetId = user?.id ?? userId;
+  const [prefs, setPrefs] = useState<WallViewPrefs>(() => loadWallPrefs(prefsTargetId));
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [studioPreview, setStudioPreview] = useState<WallStudioState | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'studio'>('grid');
@@ -307,7 +312,7 @@ export default function UserWallPage() {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       try {
-        localStorage.setItem(WALL_PREFS_STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(wallPrefsStorageKey(prefsTargetId), JSON.stringify(next));
       } catch {
         // ignore storage quota errors
       }
@@ -316,35 +321,65 @@ export default function UserWallPage() {
     });
   };
 
-  // Sync Album Wall customization prefs from Supabase
+  // Sync Album Wall customization prefs from Supabase (and on tab visibility return)
   useEffect(() => {
     let cancelled = false;
-    const targetId = user?.id ?? userId;
-    if (!targetId) return;
-    (async () => {
+    if (!prefsTargetId) return;
+
+    const loadRemotePrefs = async () => {
       try {
         const { data, error } = await supabase
           .from('user_profiles')
           .select('wall_prefs')
-          .eq('user_id', targetId)
-          .single();
-        if (!cancelled && !error && data?.wall_prefs && typeof data.wall_prefs === 'object') {
+          .eq('user_id', prefsTargetId)
+          .maybeSingle();
+        if (cancelled) return;
+        if (error) {
+          setPrefs(loadWallPrefs(prefsTargetId));
+          return;
+        }
+
+        if (data?.wall_prefs && typeof data.wall_prefs === 'object') {
           const merged = { ...DEFAULT_WALL_PREFS, ...(data.wall_prefs as Partial<WallViewPrefs>) };
           setPrefs(merged);
           try {
-            localStorage.setItem(WALL_PREFS_STORAGE_KEY, JSON.stringify(merged));
+            localStorage.setItem(wallPrefsStorageKey(prefsTargetId), JSON.stringify(merged));
           } catch {
             // ignore
           }
+        } else {
+          const localPrefs = loadWallPrefs(prefsTargetId);
+          setPrefs(localPrefs);
+          if (user?.id && prefsTargetId === user.id) {
+            // Seed remote if owner customized locally before remote sync existed
+            const hasLocal =
+              !!localStorage.getItem(wallPrefsStorageKey(user.id)) ||
+              !!localStorage.getItem('album_wall_view_prefs_v1');
+            if (hasLocal) {
+              await supabase
+                .from('user_profiles')
+                .update({ wall_prefs: localPrefs })
+                .eq('user_id', user.id);
+            }
+          }
         }
       } catch {
-        // keep localStorage fallback
+        if (!cancelled) setPrefs(loadWallPrefs(prefsTargetId));
       }
-    })();
+    };
+
+    void loadRemotePrefs();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadRemotePrefs();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [user?.id, userId]);
+  }, [prefsTargetId, user?.id]);
 
   useEffect(() => {
     async function load() {
@@ -363,23 +398,26 @@ export default function UserWallPage() {
           .from('user_profiles')
           .select('wall_studio')
           .eq('user_id', userId)
-          .single()
+          .maybeSingle()
           .then((res) => res, () => ({ data: null, error: true })),
       ]);
       setProfile(prof);
       setAlbums(cols);
+      const rawStudio =
+        studioRes && 'data' in studioRes && studioRes.data
+          ? (studioRes.data as { wall_studio?: unknown }).wall_studio
+          : null;
       if (
-        studioRes &&
-        'data' in studioRes &&
-        studioRes.data &&
-        typeof (studioRes.data as { wall_studio?: unknown }).wall_studio === 'object' &&
-        (studioRes.data as { wall_studio?: unknown }).wall_studio !== null
+        rawStudio &&
+        typeof rawStudio === 'object' &&
+        ('items' in rawStudio ||
+          'stickers' in rawStudio ||
+          'background' in rawStudio ||
+          'customization' in rawStudio ||
+          'wallDrawingDataUrl' in rawStudio)
       ) {
         setStudioPreview(
-          normalizeWallStudioState(
-            (studioRes.data as { wall_studio: Partial<WallStudioState> }).wall_studio,
-            cols
-          )
+          normalizeWallStudioState(rawStudio as Partial<WallStudioState>, cols)
         );
       } else {
         setStudioPreview(null);
@@ -476,7 +514,10 @@ export default function UserWallPage() {
               &ldquo;{profile.bio}&rdquo;
             </p>
           )}
-          {studioPreview && (studioPreview.items.length > 0 || studioPreview.stickers.length > 0) && (
+          {studioPreview &&
+            (studioPreview.items.length > 0 ||
+              studioPreview.stickers.length > 0 ||
+              Boolean(studioPreview.wallDrawingDataUrl)) && (
             <div className="mt-4 inline-flex items-center gap-1 p-1 rounded-full border border-white/10 bg-white/[0.04]">
               <button
                 type="button"
@@ -606,7 +647,7 @@ export default function UserWallPage() {
                     type="button"
                     onClick={() => {
                       setPrefs(DEFAULT_WALL_PREFS);
-                      try { localStorage.setItem(WALL_PREFS_STORAGE_KEY, JSON.stringify(DEFAULT_WALL_PREFS)); } catch { /* ignore */ }
+                      try { localStorage.setItem(wallPrefsStorageKey(prefsTargetId), JSON.stringify(DEFAULT_WALL_PREFS)); } catch { /* ignore */ }
                       void saveRemotePrefs(DEFAULT_WALL_PREFS);
                     }}
                     className="inline-flex items-center gap-1.5 text-xs text-white/50 hover:text-white transition-colors"

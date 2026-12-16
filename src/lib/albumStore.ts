@@ -79,11 +79,8 @@ export async function getUserAlbums(userId?: string): Promise<AlbumEntry[]> {
         localStorage.setItem(`albums_user_${userId}`, JSON.stringify(deduped));
         return deduped;
       } else {
-        // Explicitly empty in Supabase
-        const cached = localStorage.getItem(`albums_user_${userId}`);
-        if (cached !== null) {
-          return JSON.parse(cached);
-        }
+        // Explicitly empty in Supabase — clear stale local cache so deletions sync across devices
+        localStorage.setItem(`albums_user_${userId}`, JSON.stringify([]));
         return [];
       }
     }

@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase';
 import type { AlbumEntry } from '../types/album';
 import type {
   WallStudioState,
@@ -7,6 +7,20 @@ import type {
   WallCustomizationConfig,
 } from '../types/wallStudio';
 import { MAX_WALL_ALBUMS } from '../types/wallStudio';
+
+// Cache any embedded __dashboardStudio payload per user so WallStudio saves never
+// clobber DashboardStudio state when the dedicated dashboard_studio column is absent.
+const preservedDashboardByUser = new Map<string, unknown>();
+
+export function setPreservedDashboardStudio(userId: string, raw: unknown): void {
+  if (raw && typeof raw === 'object') {
+    preservedDashboardByUser.set(userId, raw);
+  }
+}
+
+export function getPreservedDashboardStudio(userId: string): unknown {
+  return preservedDashboardByUser.get(userId);
+}
 
 export function getAlbumKey(album: AlbumEntry): string {
   return `${String(album.Album).trim()}::${album.Artist.trim()}`;
@@ -208,6 +222,24 @@ export function saveWallStudioState(
   }
 }
 
+function hasWallStudioKeys(raw: Record<string, unknown>): boolean {
+  return (
+    'items' in raw ||
+    'stickers' in raw ||
+    'background' in raw ||
+    'customization' in raw ||
+    'wallDrawingDataUrl' in raw
+  );
+}
+
+function buildRemoteWallPayload(userId: string, state: WallStudioState): Record<string, unknown> {
+  const preserved = preservedDashboardByUser.get(userId);
+  if (preserved && typeof preserved === 'object') {
+    return { ...state, __dashboardStudio: preserved };
+  }
+  return { ...state };
+}
+
 /**
  * Loads the user's Studio Wall state from Supabase (`user_profiles.wall_studio`),
  * falling back to `localStorage` if offline or not yet migrated.
@@ -224,7 +256,7 @@ export async function loadWallStudioStateRemote(
       .from('user_profiles')
       .select('wall_studio')
       .eq('user_id', userId)
-      .single();
+      .maybeSingle();
 
     if (error) {
       const missingColumn = error.message?.toLowerCase().includes('wall_studio');
@@ -232,15 +264,21 @@ export async function loadWallStudioStateRemote(
     }
 
     if (data && data.wall_studio && typeof data.wall_studio === 'object') {
-      const remoteState = normalizeWallStudioState(
-        data.wall_studio as Partial<WallStudioState>,
-        albums
-      );
-      saveWallStudioState(userId, remoteState);
-      return { state: remoteState, synced: true };
+      const raw = data.wall_studio as Record<string, unknown>;
+      if ('__dashboardStudio' in raw) {
+        setPreservedDashboardStudio(userId, raw.__dashboardStudio);
+      }
+      if (hasWallStudioKeys(raw)) {
+        const remoteState = normalizeWallStudioState(
+          raw as Partial<WallStudioState>,
+          albums
+        );
+        saveWallStudioState(userId, remoteState);
+        return { state: remoteState, synced: true };
+      }
     }
 
-    // No remote state yet — seed Supabase with local state if user has one
+    // No remote wall state yet — seed Supabase with local state if user has one
     const hasLocal = !!localStorage.getItem(storageKey(userId));
     if (hasLocal) {
       await saveWallStudioStateRemote(userId, localState);
@@ -261,9 +299,10 @@ export async function saveWallStudioStateRemote(
 ): Promise<{ ok: boolean; missingColumn?: boolean }> {
   if (!userId) return { ok: false };
   try {
+    const payload = buildRemoteWallPayload(userId, state);
     const { error } = await supabase
       .from('user_profiles')
-      .update({ wall_studio: state })
+      .update({ wall_studio: payload })
       .eq('user_id', userId);
 
     if (error) {
@@ -273,5 +312,35 @@ export async function saveWallStudioStateRemote(
     return { ok: true };
   } catch {
     return { ok: false };
+  }
+}
+
+/**
+ * Keepalive PATCH for pagehide / visibilitychange so mobile tab switches don't abort saves.
+ */
+export function flushWallStudioKeepalive(
+  userId: string,
+  accessToken: string | undefined,
+  state: WallStudioState
+): void {
+  if (!accessToken) return;
+  try {
+    const payload = buildRemoteWallPayload(userId, state);
+    void fetch(
+      `${SUPABASE_URL}/rest/v1/user_profiles?user_id=eq.${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        keepalive: true,
+        headers: {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({ wall_studio: payload }),
+      }
+    );
+  } catch {
+    // best-effort flush
   }
 }

@@ -262,7 +262,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyTheme(siteTheme);
   }, [siteTheme]);
 
-  // Sync theme from Supabase on mount and when user changes
+  // Sync theme from Supabase on mount, when user changes, and when tab regains focus
   useEffect(() => {
     let cancelled = false;
     async function loadRemoteTheme() {
@@ -272,7 +272,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             .from('user_profiles')
             .select('ui_theme')
             .eq('user_id', user.id)
-            .single();
+            .maybeSingle();
           if (!cancelled && data?.ui_theme) {
             const found = THEMES.find(t => t.id === data.ui_theme);
             if (found) {
@@ -301,8 +301,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       }
     }
     loadRemoteTheme();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadRemoteTheme();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user?.id]);
 

@@ -32,8 +32,20 @@ export default function PixelTileEditor({
   const [tool, setTool] = useState<Tool>('draw');
   const [mirrorX, setMirrorX] = useState(false);
   const isPainting = useRef(false);
+  const gridContainerRef = useRef<HTMLDivElement>(null);
 
   const safeGrid = grid.length === 256 ? grid : createStarterPixelGrid('stars');
+
+  const pointerToCellIdx = (clientX: number, clientY: number): number | null => {
+    const el = gridContainerRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.floor(((clientX - rect.left) / rect.width) * 16);
+    const y = Math.floor(((clientY - rect.top) / rect.height) * 16);
+    if (x < 0 || x >= 16 || y < 0 || y >= 16) return null;
+    return y * 16 + x;
+  };
 
   const applyCell = (idx: number) => {
     const x = idx % 16;
@@ -132,28 +144,31 @@ export default function PixelTileEditor({
 
       {/* 16x16 Interactive Pixel Grid */}
       <div
+        ref={gridContainerRef}
         className="grid grid-cols-16 w-full aspect-square select-none touch-none cursor-crosshair"
         style={{
           gridTemplateColumns: 'repeat(16, minmax(0, 1fr))',
           border: `3px solid ${theme.shellBorder}`,
           boxShadow: pixelShadow(theme.shellBorder, 2),
         }}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          isPainting.current = true;
+          const idx = pointerToCellIdx(e.clientX, e.clientY);
+          if (idx !== null) applyCell(idx);
+        }}
+        onPointerMove={(e) => {
+          if (!isPainting.current || tool === 'fill') return;
+          const idx = pointerToCellIdx(e.clientX, e.clientY);
+          if (idx !== null) applyCell(idx);
+        }}
         onPointerUp={() => { isPainting.current = false; }}
-        onPointerLeave={() => { isPainting.current = false; }}
+        onPointerCancel={() => { isPainting.current = false; }}
       >
         {safeGrid.map((color, idx) => (
           <div
             key={idx}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              isPainting.current = true;
-              applyCell(idx);
-            }}
-            onPointerEnter={() => {
-              if (isPainting.current && tool !== 'fill') {
-                applyCell(idx);
-              }
-            }}
             style={{
               backgroundColor: color,
               borderRight: '1px solid rgba(255,255,255,0.06)',

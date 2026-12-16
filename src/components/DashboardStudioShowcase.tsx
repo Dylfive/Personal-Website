@@ -21,6 +21,8 @@ import {
   ZoomIn,
   ZoomOut,
   Music,
+  Cloud,
+  CloudOff,
 } from 'lucide-react';
 import type { AlbumEntry } from '../types/album';
 import type {
@@ -79,13 +81,15 @@ const STICKER_KINDS: { kind: PixelStickerKind; label: string }[] = [
 ];
 
 const DRAW_COLORS = ['#ff4d79', '#ffd166', '#4ade80', '#38bdf8', '#c084fc', '#ffffff', '#111827'];
-const PIXEL_CELL_PX = 8;
+const DASH_DRAW_W = 140;
+const DASH_DRAW_H = 60;
 
 type StudioTool = 'select' | 'draw' | 'erase';
 
 interface DashboardStudioShowcaseProps {
   albums: AlbumEntry[];
   studio: DashboardStudioState;
+  syncStatus?: 'synced' | 'saving' | 'local';
   accentPrimary: string;
   accentSecondary: string;
   onChangeStudio: (updater: (prev: DashboardStudioState) => DashboardStudioState) => void;
@@ -94,6 +98,7 @@ interface DashboardStudioShowcaseProps {
 export default function DashboardStudioShowcase({
   albums,
   studio,
+  syncStatus = 'local',
   accentPrimary,
   accentSecondary: _accentSecondary,
   onChangeStudio,
@@ -122,8 +127,7 @@ export default function DashboardStudioShowcase({
   const [spinVolume, setSpinVolume] = useState<number>(() => getSavedVolumePref());
   const [spinProgress, setSpinProgress] = useState(0);
 
-  // Drawing refs
-  const [drawGrid, setDrawGrid] = useState({ w: 100, h: 48 });
+  // Drawing refs (fixed canonical resolution so mobile/desktop never warp or degrade drawings)
   const isDrawingRef = useRef(false);
   const lastPixelRef = useRef<{ x: number; y: number } | null>(null);
   const lastLoadedUrlRef = useRef<string | undefined>(undefined);
@@ -273,25 +277,7 @@ export default function DashboardStudioShowcase({
     setIsSpinning((s) => !s);
   };
 
-  // Keep drawing canvas 1:1 square pixels matched to board size
-  useEffect(() => {
-    const el = boardRef.current;
-    if (!el) return;
-    const updateSize = () => {
-      const cw = el.clientWidth;
-      const ch = el.clientHeight;
-      if (cw <= 0 || ch <= 0) return;
-      const nextW = Math.max(40, Math.round(cw / PIXEL_CELL_PX));
-      const nextH = Math.max(24, Math.round(ch / PIXEL_CELL_PX));
-      setDrawGrid((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
-    };
-    updateSize();
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // Hydrate pixel drawing canvas when drawingDataUrl or grid size changes
+  // Hydrate pixel drawing canvas when drawingDataUrl changes
   useEffect(() => {
     const canvas = drawCanvasRef.current;
     if (!canvas) return;
@@ -304,6 +290,8 @@ export default function DashboardStudioShowcase({
       return;
     }
 
+    if (lastLoadedUrlRef.current === studio.drawingDataUrl) return;
+
     const img = new Image();
     img.onload = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -312,7 +300,7 @@ export default function DashboardStudioShowcase({
       lastLoadedUrlRef.current = studio.drawingDataUrl;
     };
     img.src = studio.drawingDataUrl;
-  }, [studio.drawingDataUrl, drawGrid.w, drawGrid.h]);
+  }, [studio.drawingDataUrl]);
 
   const commitDrawing = () => {
     const canvas = drawCanvasRef.current;
@@ -523,6 +511,17 @@ export default function DashboardStudioShowcase({
           </h2>
           <span className="text-[11px] text-white/40 hidden sm:inline">
             {highlightedAlbums.length}/{MAX_HIGHLIGHTED_ALBUMS} pinned · {studio.stickers.length} sticker{studio.stickers.length !== 1 ? 's' : ''}
+          </span>
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border border-white/10 bg-white/[0.04] text-white/55"
+            title="Syncs across devices on your account"
+          >
+            {syncStatus === 'local' ? (
+              <CloudOff className="w-3 h-3 text-white/40" />
+            ) : (
+              <Cloud className="w-3 h-3 text-[color:var(--accent-primary)]" />
+            )}
+            {syncStatus === 'saving' ? 'Saving...' : syncStatus === 'synced' ? 'Synced' : 'Local'}
           </span>
         </div>
 
@@ -836,8 +835,8 @@ export default function DashboardStudioShowcase({
         {/* Pixel Drawing Canvas Overlay */}
         <canvas
           ref={drawCanvasRef}
-          width={drawGrid.w}
-          height={drawGrid.h}
+          width={DASH_DRAW_W}
+          height={DASH_DRAW_H}
           onPointerDown={handleDrawPointerDown}
           onPointerMove={handleDrawPointerMove}
           onPointerUp={handleDrawPointerUp}

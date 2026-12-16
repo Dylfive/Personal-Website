@@ -17,6 +17,7 @@ import {
   loadWallStudioStateRemote,
   saveWallStudioState,
   saveWallStudioStateRemote,
+  flushWallStudioKeepalive,
   createGridLayout,
   createScatteredLayout,
   createShelfLayout,
@@ -30,7 +31,7 @@ import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
 import BackToDashboard from '../components/BackToDashboard';
 
 export default function WallStudioPage() {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [albums, setAlbums] = useState<AlbumEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [studio, setStudio] = useState<WallStudioState | null>(null);
@@ -40,7 +41,18 @@ export default function WallStudioPage() {
   const [inspectedAlbum, setInspectedAlbum] = useState<AlbumEntry | null>(null);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'local' | 'needs-sql'>('local');
   const hydratedRef = useRef(false);
+  const skipNextSaveRef = useRef(false);
   const pendingSaveRef = useRef<WallStudioState | null>(null);
+  const albumsRef = useRef<AlbumEntry[]>([]);
+  const accessTokenRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    albumsRef.current = albums;
+  }, [albums]);
+
+  useEffect(() => {
+    accessTokenRef.current = session?.access_token;
+  }, [session?.access_token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,46 +77,76 @@ export default function WallStudioPage() {
 
   useEffect(() => {
     if (!studio || loading) return;
-    // Skip the very first render right after remote hydration
+    // Skip the initial render right after remote hydration or remote refresh
     if (!hydratedRef.current) {
       hydratedRef.current = true;
+      return;
+    }
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
       return;
     }
 
     saveWallStudioState(user?.id, studio);
 
     if (!user?.id) {
-      setSyncStatus('local');
       return;
     }
 
     pendingSaveRef.current = studio;
-    setSyncStatus('saving');
     const timer = window.setTimeout(async () => {
+      setSyncStatus('saving');
       const toSave = pendingSaveRef.current;
       if (!toSave) return;
       pendingSaveRef.current = null;
       const { ok, missingColumn } = await saveWallStudioStateRemote(user.id, toSave);
       setSyncStatus(missingColumn ? 'needs-sql' : ok ? 'synced' : 'local');
-    }, 600);
+    }, 350);
 
     return () => {
       window.clearTimeout(timer);
     };
   }, [studio, user?.id, loading]);
 
-  // Flush any pending remote save if the user closes/switches tabs
+  // Flush any pending remote save if the user closes/switches tabs, and re-sync on return
   useEffect(() => {
-    const flush = () => {
-      if (document.visibilityState === 'hidden' && pendingSaveRef.current && user?.id) {
+    const flushKeepalive = () => {
+      if (pendingSaveRef.current && user?.id) {
         const toSave = pendingSaveRef.current;
         pendingSaveRef.current = null;
-        void saveWallStudioStateRemote(user.id, toSave);
+        flushWallStudioKeepalive(user.id, accessTokenRef.current, toSave);
       }
     };
-    document.addEventListener('visibilitychange', flush);
+
+    const handleVisibility = async () => {
+      if (document.visibilityState === 'hidden') {
+        flushKeepalive();
+      } else if (
+        document.visibilityState === 'visible' &&
+        user?.id &&
+        !pendingSaveRef.current &&
+        hydratedRef.current
+      ) {
+        const { state, synced, missingColumn } = await loadWallStudioStateRemote(
+          user.id,
+          albumsRef.current
+        );
+        if (synced) {
+          setStudio((prev) => {
+            if (!prev || JSON.stringify(prev) === JSON.stringify(state)) return prev;
+            skipNextSaveRef.current = true;
+            return state;
+          });
+        }
+        setSyncStatus(missingColumn ? 'needs-sql' : synced ? 'synced' : 'local');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', flushKeepalive);
     return () => {
-      document.removeEventListener('visibilitychange', flush);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', flushKeepalive);
       if (pendingSaveRef.current && user?.id) {
         const toSave = pendingSaveRef.current;
         pendingSaveRef.current = null;
