@@ -4,6 +4,7 @@
 
 import type { AlbumEntry } from '../types/album';
 import { supabase } from './supabase';
+import { parseLengthToSeconds, formatSeconds } from './albumUtils';
 
 export interface CommunityRecommendation {
   album: AlbumEntry;
@@ -86,25 +87,6 @@ const GENRE_FAMILY_PATTERNS: Record<string, { label: string; keywords: string[] 
     ],
   },
 };
-
-function parseLengthToSeconds(length?: string): number {
-  if (!length) return 0;
-  const parts = length.split(':').map(Number);
-  if (parts.length === 3) {
-    const asHMS = parts[0] * 3600 + parts[1] * 60 + parts[2];
-    const asMS = parts[0] * 60 + parts[1];
-    return parts[0] > 3 ? asMS : asHMS;
-  }
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return 0;
-}
-
-function formatSeconds(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
 
 function cleanGenre(str?: string): string {
   return (str ?? '')

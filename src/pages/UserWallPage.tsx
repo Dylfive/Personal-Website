@@ -15,60 +15,10 @@ import BackToDashboard from '../components/BackToDashboard';
 import StudioWallPreview from '../components/StudioWallPreview';
 import AlbumDetailModal from '../components/AlbumDetailModal';
 import { normalizeWallStudioState } from '../lib/wallStudioStore';
+import { generateGradient, extractDominantHue } from '../lib/albumUtils';
 import type { WallStudioState } from '../types/wallStudio';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-function generateGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 120) % 360;
-  return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
-}
-
-/** Extract dominant hue (0-360) from a cover image via hidden canvas. */
-async function extractDominantHue(src: string): Promise<number> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        const SIZE = 32;
-        canvas.width = SIZE;
-        canvas.height = SIZE;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) { resolve(0); return; }
-        ctx.drawImage(img, 0, 0, SIZE, SIZE);
-        const { data } = ctx.getImageData(0, 0, SIZE, SIZE);
-        let r = 0, g = 0, b = 0, count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
-          if (lum > 20 && lum < 235) {
-            r += data[i]; g += data[i + 1]; b += data[i + 2]; count++;
-          }
-        }
-        if (count === 0) { resolve(0); return; }
-        r /= count; g /= count; b /= count;
-        const rn = r / 255, gn = g / 255, bn = b / 255;
-        const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
-        const d = max - min;
-        let h = 0;
-        if (d !== 0) {
-          if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
-          else if (max === gn) h = ((bn - rn) / d + 2) / 6;
-          else h = ((rn - gn) / d + 4) / 6;
-        }
-        resolve(Math.round(h * 360));
-      } catch { resolve(0); }
-    };
-    img.onerror = () => resolve(0);
-    img.src = src;
-  });
-}
-
 function ratingColor(r: number): string {
   if (r >= 9) return 'var(--accent-primary)';
   if (r >= 7.5) return '#06b6d4';

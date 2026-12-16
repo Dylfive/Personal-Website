@@ -21,7 +21,6 @@ const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const IntakePage = lazy(() => import('./pages/IntakePage'));
 const AddAlbumPage = lazy(() => import('./pages/AddAlbumPage'));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'));
-const ExperimentPage = lazy(() => import('./pages/ExperimentPage'));
 const WallStudioPage = lazy(() => import('./pages/WallStudioPage'));
 
 /**
@@ -71,7 +70,6 @@ function AppShell() {
               <Route path="/intake" element={<IntakePage />} />
               <Route path="/add" element={<AddAlbumPage />} />
               <Route path="/leaderboard" element={<LeaderboardPage />} />
-              <Route path="/experiment" element={<ExperimentPage />} />
               <Route path="/wall-studio" element={<WallStudioPage />} />
             </Route>
 

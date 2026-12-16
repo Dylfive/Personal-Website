@@ -9,6 +9,7 @@ import type { AlbumEntry } from '../types/album';
 import { useAuth } from '../contexts/AuthContext';
 import ThemePicker from './ThemePicker';
 import AlbumDetailModal from './AlbumDetailModal';
+import { generateGradient } from '../lib/albumUtils';
 
 interface UserProfileModalProps {
   userId: string;
@@ -24,16 +25,6 @@ interface UserProfileModalProps {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-function generateGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 130) % 360;
-  return `linear-gradient(135deg, hsl(${h1},65%,28%), hsl(${h2},75%,18%))`;
-}
-
 function avatarColor(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {

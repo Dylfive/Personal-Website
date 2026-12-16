@@ -37,6 +37,11 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'Unauthorized' }, 401);
     }
 
+    const OWNER_EMAIL = Deno.env.get('OWNER_EMAIL') ?? 'dyl.gauvin@gmail.com';
+    if (user.email?.toLowerCase() !== OWNER_EMAIL.toLowerCase() || !user.email_confirmed_at) {
+      return json({ error: 'Forbidden: owner account required' }, 403);
+    }
+
     // ── 2. Parse the request body ──
     const { action, album, originalName } = await req.json();
 

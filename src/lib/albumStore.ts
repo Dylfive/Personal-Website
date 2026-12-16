@@ -446,18 +446,6 @@ async function callGitHubAPI(body: Record<string, unknown>): Promise<void> {
   }
 }
 
-export async function fetchGitHubAlbums(): Promise<AlbumEntry[]> {
-  try {
-    const res = await fetch('https://raw.githubusercontent.com/Dylfive/Personal-Website/main/src/data/Album-Data.json');
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Failed to fetch raw GitHub albums', err);
-  }
-  return rawAlbumData as AlbumEntry[];
-}
-
 export async function appendAlbumToGitHub(newAlbum: AlbumEntry): Promise<void> {
   await callGitHubAPI({ action: 'append', album: newAlbum });
 }

@@ -7,6 +7,7 @@ import {
 import type { AlbumEntry } from '../types/album';
 import { getAlbumRecommendations, type AlbumRecommendation } from '../lib/aiEnrichment';
 import { getCommunityRecommendations, type CommunityRecommendation } from '../lib/recommendationStore';
+import { generateGradient } from '../lib/albumUtils';
 
 interface RecommendationsPanelProps {
   album: AlbumEntry;
@@ -14,16 +15,6 @@ interface RecommendationsPanelProps {
 }
 
 type TabMode = 'ai' | 'community';
-
-function generateGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 120) % 360;
-  return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
-}
 
 export default function RecommendationsPanel({ album, allAlbums = [] }: RecommendationsPanelProps) {
   const [activeTab, setActiveTab] = useState<TabMode>('community');

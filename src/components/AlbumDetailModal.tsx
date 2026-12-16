@@ -19,6 +19,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { AlbumEntry } from '../types/album';
+import { generateGradient } from '../lib/albumUtils';
 import {
   fetchAlbumTracksWithSource,
   type ItunesTrackPreview,
@@ -58,16 +59,6 @@ function formatSnippetTime(seconds: number): string {
 function formatTrackDuration(ms?: number): string {
   if (!ms || ms <= 0) return '';
   return formatSnippetTime(ms / 1000);
-}
-
-function generateGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 120) % 360;
-  return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
 }
 
 function ratingColor(rating: number): string {

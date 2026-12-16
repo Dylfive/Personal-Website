@@ -11,6 +11,14 @@ import { getUserAlbums, updateUserAlbum, updateUserAlbumRankOrders } from '../li
 import { useTheme } from '../contexts/ThemeContext';
 import ThemePicker from './ThemePicker';
 import AlbumDetailModal from './AlbumDetailModal';
+import {
+  parseLengthToSeconds,
+  formatSeconds,
+  generateGradient,
+  computeTopGenres,
+  computeStats,
+  computeRatingDistribution,
+} from '../lib/albumUtils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 import type { AlbumEntry as Album } from '../types/album';
@@ -23,81 +31,8 @@ interface ListInfoToggles {
   length: boolean;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function parseLengthToSeconds(length: string): number {
-  const parts = length.split(':').map(Number);
-  if (parts.length === 3) {
-    const asHMS = parts[0] * 3600 + parts[1] * 60 + parts[2];
-    const asMS  = parts[0] * 60  + parts[1];
-    return parts[0] > 3 ? asMS : asHMS;
-  }
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return 0;
-}
-
-function formatSeconds(secs: number): string {
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
-}
-
-function generateGradient(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = seed.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 120) % 360;
-  return `linear-gradient(135deg, hsl(${h1},70%,30%), hsl(${h2},80%,20%))`;
-}
-
 // ─── Genre Stats ──────────────────────────────────────────────────────────────
 const NEON_COLORS = ['#bc13fe', '#3b82f6', '#06b6d4', '#d946ef', '#22c55e', '#f59e0b', '#ef4444'];
-
-function computeTopGenres(albums: Album[], topN = 7) {
-  const map: Record<string, { total: number; count: number }> = {};
-  albums.forEach((a) => {
-    const primary = a.Genre.split(',')[0].trim();
-    if (!map[primary]) map[primary] = { total: 0, count: 0 };
-    map[primary].total += a.Rating;
-    map[primary].count += 1;
-  });
-  return Object.entries(map)
-    .map(([genre, { total, count }]) => ({
-      genre,
-      avg: Math.round((total / count) * 10) / 10,
-      count,
-    }))
-    .filter((g) => g.count >= 2)
-    .sort((a, b) => b.avg - a.avg)
-    .slice(0, topN);
-}
-
-// ─── Stats ────────────────────────────────────────────────────────────────────
-function computeStats(albums: Album[]) {
-  const sorted = [...albums].sort((a, b) => a['Release Year'] - b['Release Year']);
-  const oldest = sorted[0];
-  const newest = sorted[sorted.length - 1];
-
-  const withLength = albums.filter((a) => parseLengthToSeconds(a.Length) > 0);
-  const byLength = [...withLength].sort((a, b) => parseLengthToSeconds(a.Length) - parseLengthToSeconds(b.Length));
-  const shortest = byLength[0];
-  const longest = byLength[byLength.length - 1];
-
-  const highestRated = [...albums].sort((a, b) => b.Rating - a.Rating)[0];
-  const lowestRated = [...albums].sort((a, b) => a.Rating - b.Rating)[0];
-
-  const avgRating = Math.round((albums.reduce((s, a) => s + a.Rating, 0) / (albums.length || 1)) * 10) / 10;
-
-  const artistCounts: Record<string, number> = {};
-  albums.forEach((a) => {
-    artistCounts[a.Artist] = (artistCounts[a.Artist] || 0) + 1;
-  });
-  const topArtist = Object.entries(artistCounts).sort((a, b) => b[1] - a[1])[0];
-
-  return { oldest, newest, shortest, longest, highestRated, lowestRated, avgRating, topArtist };
-}
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 const StatCard = ({
@@ -149,28 +84,6 @@ const GenreBar = ({ genre, avg, count, max, color }: { genre: string; avg: numbe
 );
 
 // ─── Ratings Distribution Chart ──────────────────────────────────────────────
-function computeRatingDistribution(albums: Album[]) {
-  const buckets: Record<string, number> = {};
-  for (let i = 0; i <= 100; i++) {
-    const val = (i / 10).toFixed(1);
-    buckets[val] = 0;
-  }
-  albums.forEach((a) => {
-    const rounded = Math.max(0, Math.min(10, Math.round(a.Rating * 10) / 10));
-    const val = rounded.toFixed(1);
-    if (buckets[val] !== undefined) buckets[val] += 1;
-  });
-
-  return Object.entries(buckets)
-    .map(([ratingStr, count]) => ({
-      rating: parseFloat(ratingStr),
-      ratingStr,
-      count,
-      isInteger: ratingStr.endsWith('.0'),
-    }))
-    .sort((a, b) => a.rating - b.rating);
-}
-
 const RatingsChart = ({ albums, onRatingClick }: { albums: Album[], onRatingClick?: (r: string) => void }) => {
   const data = useMemo(() => computeRatingDistribution(albums), [albums]);
   const maxCount = Math.max(...data.map((d) => d.count), 1);
