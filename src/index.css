@@ -136,3 +136,32 @@
 .pixel-float-bob {
   animation: pixel-bob 2.4s steps(4, end) infinite;
 }
+
+@keyframes pixel-eq {
+  0%, 100% { transform: scaleY(0.35); transform-origin: bottom; }
+  50% { transform: scaleY(1); transform-origin: bottom; }
+}
+
+.pixel-eq-bar {
+  animation: pixel-eq 0.56s steps(3, end) infinite;
+}
+
+@keyframes pixel-note {
+  0% { transform: translate(0px, 0px); opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: translate(8px, -22px); opacity: 0; }
+}
+
+.pixel-note-float {
+  animation: pixel-note 1.8s steps(5, end) infinite;
+}
+
+@keyframes pixel-needle {
+  0%, 100% { margin-top: 0px; }
+  50% { margin-top: 2px; }
+}
+
+.pixel-needle-bob {
+  animation: pixel-needle 0.45s steps(2, end) infinite;
+}

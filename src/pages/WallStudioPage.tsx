@@ -26,7 +26,6 @@ import {
 import { getPixelTheme, pixelShadow } from '../components/wall-studio/pixelTheme';
 import WallCanvas from '../components/wall-studio/WallCanvas';
 import CustomizationDrawer from '../components/wall-studio/CustomizationDrawer';
-import PixelAlbumBin from '../components/wall-studio/PixelAlbumBin';
 import ViewingPlatformButtons from '../components/ViewingPlatformButtons';
 import BackToDashboard from '../components/BackToDashboard';
 
@@ -119,10 +118,6 @@ export default function WallStudioPage() {
     albums.forEach((a) => map.set(getAlbumKey(a), a));
     return map;
   }, [albums]);
-
-  const pinnedKeys = useMemo(() => {
-    return new Set((studio?.items ?? []).map((it) => it.albumKey));
-  }, [studio?.items]);
 
   const handleChangeBackground = (patch: Partial<WallBackgroundConfig>) => {
     setStudio((prev) =>
@@ -225,32 +220,6 @@ export default function WallStudioPage() {
 
   const handleUpdateDrawing = (dataUrl: string | undefined) => {
     setStudio((prev) => (prev ? { ...prev, wallDrawingDataUrl: dataUrl } : prev));
-  };
-
-  const handlePinToWall = (album: AlbumEntry) => {
-    const key = getAlbumKey(album);
-    setStudio((prev) => {
-      if (!prev) return prev;
-      if (prev.items.length >= MAX_WALL_ALBUMS) return prev;
-      if (prev.items.some((it) => it.albumKey === key)) return prev;
-
-      const maxZ = prev.items.reduce((m, it) => Math.max(m, it.zIndex), 0);
-      const offsetAngle = prev.items.length * 1.1;
-      const x = Math.round((50 + Math.cos(offsetAngle) * 14) * 10) / 10;
-      const y = Math.round((50 + Math.sin(offsetAngle) * 12) * 10) / 10;
-
-      const newItem: WallItem = {
-        albumKey: key,
-        x,
-        y,
-        rotation: Math.round(Math.sin(offsetAngle) * 6),
-        scale: 1,
-        zIndex: maxZ + 1,
-      };
-      return { ...prev, items: [...prev.items, newItem] };
-    });
-    setSelectedStickerId(null);
-    setSelectedKey(key);
   };
 
   const handleApplyLayout = (layout: 'grid' | 'scatter' | 'shelf') => {
@@ -468,20 +437,6 @@ export default function WallStudioPage() {
           </div>
         )}
       </div>
-
-      {/* ── 3D Pixel-Art Album Bin ── */}
-      <PixelAlbumBin
-        allAlbums={albums}
-        pinnedKeys={pinnedKeys}
-        binTheme={studio.customization.binTheme}
-        binDarkMode={studio.customization.binDarkMode}
-        onToggleDarkMode={() =>
-          handleChangeCustomization({ binDarkMode: !studio.customization.binDarkMode })
-        }
-        onPinToWall={handlePinToWall}
-        onUnpinFromWall={handleRemoveItem}
-        onInspectAlbum={setInspectedAlbum}
-      />
 
       {/* ── Pixel-Styled Album Inspect Modal ── */}
       {inspectedAlbum && (

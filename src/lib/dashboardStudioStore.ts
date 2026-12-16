@@ -1,7 +1,7 @@
 import { supabase } from './supabase';
 import { getAlbumKey } from './wallStudioStore';
 import type { AlbumEntry } from '../types/album';
-import type { FrameStyle, WallSticker } from '../types/wallStudio';
+import type { BinTheme, FrameStyle, WallSticker } from '../types/wallStudio';
 
 export type DashboardBackdrop = 'glass' | 'wood' | 'cork' | 'marble' | 'midnight' | 'sunset';
 
@@ -12,6 +12,8 @@ export interface DashboardStudioState {
   backdrop: DashboardBackdrop;
   stickers: WallSticker[];
   drawingDataUrl?: string;
+  binTheme?: BinTheme;
+  binDarkMode?: boolean;
 }
 
 export const MAX_HIGHLIGHTED_ALBUMS = 6;
@@ -22,6 +24,8 @@ export const DEFAULT_DASHBOARD_STUDIO: DashboardStudioState = {
   pixelateAlbums: false,
   backdrop: 'glass',
   stickers: [],
+  binTheme: 'cupid-pink',
+  binDarkMode: true,
 };
 
 function storageKey(userId?: string): string {
@@ -44,6 +48,11 @@ export function normalizeDashboardStudio(
     backdrop: raw.backdrop ?? DEFAULT_DASHBOARD_STUDIO.backdrop,
     stickers: Array.isArray(raw.stickers) ? raw.stickers : [],
     drawingDataUrl: typeof raw.drawingDataUrl === 'string' ? raw.drawingDataUrl : undefined,
+    binTheme: raw.binTheme ?? DEFAULT_DASHBOARD_STUDIO.binTheme,
+    binDarkMode:
+      typeof raw.binDarkMode === 'boolean'
+        ? raw.binDarkMode
+        : DEFAULT_DASHBOARD_STUDIO.binDarkMode,
   };
 }
 
