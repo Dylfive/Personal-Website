@@ -24,7 +24,7 @@ export const DEFAULT_DASHBOARD_STUDIO: DashboardStudioState = {
   pixelateAlbums: false,
   backdrop: 'glass',
   stickers: [],
-  binTheme: 'cupid-pink',
+  binTheme: 'site-theme',
   binDarkMode: true,
 };
 

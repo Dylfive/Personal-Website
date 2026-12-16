@@ -893,7 +893,7 @@ export default function DashboardStudioShowcase({
             />
             <PixelTurntable
               album={featuredAlbum}
-              binTheme={(studio.binTheme ?? 'cupid-pink') as BinTheme}
+              binTheme={(studio.binTheme ?? 'site-theme') as BinTheme}
               binDarkMode={studio.binDarkMode ?? true}
               isSpinning={isSpinning}
               isDragOver={isTurntableDragOver}
@@ -1125,7 +1125,7 @@ export default function DashboardStudioShowcase({
         <PixelAlbumBin
           allAlbums={albums}
           currentlyPlayingKey={featuredAlbum ? getAlbumKey(featuredAlbum) : undefined}
-          binTheme={(studio.binTheme ?? 'cupid-pink') as BinTheme}
+          binTheme={(studio.binTheme ?? 'site-theme') as BinTheme}
           binDarkMode={studio.binDarkMode ?? true}
           onChangeBinTheme={(nextTheme) =>
             onChangeStudio((prev) => ({ ...prev, binTheme: nextTheme }))

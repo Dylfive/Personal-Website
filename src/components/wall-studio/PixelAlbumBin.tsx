@@ -8,14 +8,18 @@ import {
   Disc3,
   Music,
   Eye,
-  Moon,
-  Sun,
   Play,
+  Star,
 } from 'lucide-react';
 import type { AlbumEntry } from '../../types/album';
 import type { BinTheme } from '../../types/wallStudio';
 import { getAlbumKey } from '../../lib/wallStudioStore';
-import { getPixelTheme, pixelShadow } from './pixelTheme';
+import {
+  PixelGrid,
+  getStudioPixelPalette,
+  type PixelRun,
+  type StudioPixelPalette,
+} from '../pixelArtDraw';
 
 interface PixelAlbumBinProps {
   allAlbums: AlbumEntry[];
@@ -31,14 +35,14 @@ interface PixelAlbumBinProps {
 type BinSort = 'rating' | 'year' | 'alpha';
 
 const BIN_THEMES: { id: BinTheme; label: string }[] = [
-  { id: 'cupid-pink', label: 'CUPID PINK' },
-  { id: 'sky-blue', label: 'SKY BLUE' },
-  { id: 'cream-arcade', label: 'ARCADE' },
-  { id: 'dark-lofi', label: 'LO-FI' },
-  { id: 'gameboy-mint', label: 'GAMEBOY' },
-  { id: 'neon-cyber', label: 'NEON CYBER' },
-  { id: 'sunset-peach', label: 'SUNSET' },
-  { id: 'site-theme', label: 'SITE THEME' },
+  { id: 'site-theme', label: 'Studio (Match Theme)' },
+  { id: 'cupid-pink', label: 'Rosewood Pink' },
+  { id: 'sky-blue', label: 'Cobalt Blue' },
+  { id: 'cream-arcade', label: 'Warm Walnut' },
+  { id: 'dark-lofi', label: 'Midnight Lo-Fi' },
+  { id: 'gameboy-mint', label: 'Mint Studio' },
+  { id: 'neon-cyber', label: 'Neon Violet' },
+  { id: 'sunset-peach', label: 'Sunset Amber' },
 ];
 
 function ratingTierLabel(r: number): string {
@@ -50,13 +54,113 @@ function ratingTierLabel(r: number): string {
   return 'MEH';
 }
 
+function buildCrateLayers(p: StudioPixelPalette): {
+  backRuns: PixelRun[];
+  frontRuns: PixelRun[];
+} {
+  // Layer 1: Ground shadow + inner back & left walls (behind album sleeves)
+  const back = new PixelGrid(110, 84);
+
+  // Hard isometric shadow
+  back.fillPoly(
+    [
+      [14, 73],
+      [75, 81],
+      [105, 58],
+      [96, 52],
+      [74, 70],
+      [12, 68],
+    ],
+    'rgba(0,0,0,0.44)'
+  );
+
+  // Inner back wall: (36,24) -> (96,30) -> (96,55) -> (36,49)
+  back.fillPoly(
+    [
+      [36, 24],
+      [96, 30],
+      [96, 55],
+      [36, 49],
+    ],
+    p.crateInner
+  );
+  // Inner left side wall: (14,48) -> (36,24) -> (36,49) -> (14,72)
+  back.fillPoly(
+    [
+      [14, 48],
+      [36, 24],
+      [36, 49],
+      [14, 72],
+    ],
+    p.crateSide
+  );
+  // Back top rim lip
+  back.fillPoly(
+    [
+      [34, 24],
+      [37, 21],
+      [97, 27],
+      [96, 30],
+    ],
+    p.crateLip
+  );
+  back.line(34, 24, 37, 21, p.outline);
+  back.line(37, 21, 97, 27, p.outline);
+  back.line(14, 48, 36, 24, p.outline);
+
+  // Layer 2: Front slatted wall + outer right side wall (in front of bottom of sleeves)
+  const front = new PixelGrid(110, 84);
+
+  // Front crate wall: (14,48) -> (74,54) -> (74,78) -> (14,72)
+  const frontPoly: [number, number][] = [
+    [14, 48],
+    [74, 54],
+    [74, 78],
+    [14, 72],
+  ];
+  front.fillPoly(frontPoly, p.crateFront);
+  // Top lip highlight strip
+  front.fillPoly(
+    [
+      [14, 48],
+      [74, 54],
+      [74, 57],
+      [14, 51],
+    ],
+    p.crateLip
+  );
+  // Horizontal crate plank grooves
+  front.line(15, 57, 73, 63, p.outline);
+  front.line(15, 65, 73, 71, p.outline);
+  front.outlinePoly(frontPoly, p.outline);
+
+  // Outer right wall: (74,54) -> (96,30) -> (96,55) -> (74,78)
+  const sidePoly: [number, number][] = [
+    [74, 54],
+    [96, 30],
+    [96, 55],
+    [74, 78],
+  ];
+  front.fillPoly(sidePoly, p.crateSide);
+  // Side plank grooves matching front
+  front.line(75, 63, 95, 41, p.outline);
+  front.line(75, 71, 95, 49, p.outline);
+  front.outlinePoly(sidePoly, p.outline);
+
+  // Corner pixel brackets
+  front.rect(13, 68, 4, 4, p.metal);
+  front.rect(71, 74, 4, 4, p.metal);
+  front.rect(93, 52, 4, 4, p.metalShade);
+
+  return { backRuns: back.toRuns(), frontRuns: front.toRuns() };
+}
+
 export default function PixelAlbumBin({
   allAlbums,
   currentlyPlayingKey,
   binTheme,
   binDarkMode,
   onChangeBinTheme,
-  onToggleDarkMode,
   onSelectRecordToPlay,
   onInspectAlbum,
 }: PixelAlbumBinProps) {
@@ -72,7 +176,14 @@ export default function PixelAlbumBin({
     };
   }, []);
 
-  const t = getPixelTheme(binTheme, binDarkMode);
+  const palette = useMemo(
+    () => getStudioPixelPalette(binTheme, binDarkMode),
+    [binTheme, binDarkMode]
+  );
+  const { backRuns, frontRuns } = useMemo(
+    () => buildCrateLayers(palette),
+    [palette]
+  );
 
   const binAlbums = useMemo(() => {
     let list = [...allAlbums];
@@ -88,13 +199,15 @@ export default function PixelAlbumBin({
     }
 
     if (sortBy === 'rating') list.sort((a, b) => b.Rating - a.Rating);
-    else if (sortBy === 'year') list.sort((a, b) => b['Release Year'] - a['Release Year']);
+    else if (sortBy === 'year')
+      list.sort((a, b) => b['Release Year'] - a['Release Year']);
     else list.sort((a, b) => String(a.Album).localeCompare(String(b.Album)));
 
     return list;
   }, [allAlbums, search, sortBy]);
 
-  const safeIndex = binAlbums.length === 0 ? 0 : Math.min(activeIndex, binAlbums.length - 1);
+  const safeIndex =
+    binAlbums.length === 0 ? 0 : Math.min(activeIndex, binAlbums.length - 1);
 
   const stepPrev = () => {
     if (binAlbums.length === 0) return;
@@ -124,11 +237,14 @@ export default function PixelAlbumBin({
 
   const activeAlbum = binAlbums[safeIndex] ?? null;
   const activeKey = activeAlbum ? getAlbumKey(activeAlbum) : '';
-  const activeIsSpinning = Boolean(activeKey && currentlyPlayingKey === activeKey);
+  const activeIsSpinning = Boolean(
+    activeKey && currentlyPlayingKey === activeKey
+  );
 
+  // Render upcoming stack behind active record + smoothly exit flipped-past record
   const visibleSlice = useMemo(() => {
     const items: { album: AlbumEntry; index: number; offset: number }[] = [];
-    for (let offset = -2; offset <= 5; offset++) {
+    for (let offset = -1; offset <= 3; offset++) {
       const idx = safeIndex + offset;
       if (idx >= 0 && idx < binAlbums.length) {
         items.push({ album: binAlbums[idx], index: idx, offset });
@@ -140,59 +256,39 @@ export default function PixelAlbumBin({
   const filledStars = activeAlbum ? Math.round(activeAlbum.Rating / 2) : 0;
 
   return (
-    <div
-      className="relative rounded-none p-4 sm:p-5 transition-colors duration-300"
-      style={{
-        backgroundColor: t.shellBg,
-        border: `4px solid ${t.shellBorder}`,
-        boxShadow: pixelShadow(t.shellBorder, 6),
-        color: t.textMain,
-        imageRendering: 'pixelated',
-      }}
-    >
-      {/* ── Pixel Header Bar ── */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b-4"
-        style={{ borderColor: t.shellBorder }}
-      >
+    <div className="bg-black/35 backdrop-blur-md rounded-2xl border border-white/10 p-4 sm:p-5">
+      {/* ── Sleek Dashboard Header Bar ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-4 border-b border-white/10">
         <div className="flex items-center gap-2.5">
           <div
-            className="w-8 h-8 flex items-center justify-center"
+            className="w-8 h-8 rounded-lg flex items-center justify-center border border-white/15"
             style={{
-              backgroundColor: t.accent,
-              color: t.accentText,
-              border: `3px solid ${t.shellBorder}`,
-              boxShadow: pixelShadow(t.shellBorder, 2),
+              background:
+                'linear-gradient(135deg, color-mix(in srgb, var(--accent-primary) 28%, transparent), transparent)',
+              color: 'var(--accent-primary)',
             }}
           >
             <Disc3 className="w-4 h-4" />
           </div>
           <div>
-            <h2
-              className="text-xs sm:text-sm tracking-tight leading-none"
-              style={{ fontFamily: '"Press Start 2P", monospace' }}
-            >
-              RECORD BIN
-            </h2>
-            <p
-              className="text-sm sm:text-base leading-none mt-1"
-              style={{ fontFamily: '"VT323", monospace', color: t.textMuted }}
-            >
-              {binAlbums.length} records • flip &amp; click PLAY to spin on turntable
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-white tracking-tight">
+                Record Crate
+              </h3>
+              <span className="text-[11px] text-white/45 font-medium">
+                {binAlbums.length} vinyl{binAlbums.length !== 1 ? 's' : ''}
+              </span>
+            </div>
+            <p className="text-xs text-white/45">
+              Flip through your collection and drop any record onto the turntable
             </p>
           </div>
         </div>
 
-        {/* Search, Sort, Theme & Dark Mode Controls */}
+        {/* Search, Sort & Pixel Palette Controls */}
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="flex items-center gap-1.5 px-2 py-1"
-            style={{
-              backgroundColor: t.badgeBg,
-              border: `2px solid ${t.shellBorder}`,
-            }}
-          >
-            <Search className="w-3.5 h-3.5 opacity-60" />
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/10">
+            <Search className="w-3.5 h-3.5 text-white/40" />
             <input
               type="text"
               value={search}
@@ -200,9 +296,8 @@ export default function PixelAlbumBin({
                 setSearch(e.target.value);
                 setActiveIndex(0);
               }}
-              placeholder="Search bin..."
-              className="bg-transparent text-sm w-28 sm:w-36 focus:outline-none"
-              style={{ fontFamily: '"VT323", monospace', color: t.textMain }}
+              placeholder="Search crate..."
+              className="bg-transparent text-xs text-white placeholder:text-white/35 w-28 sm:w-36 focus:outline-none"
             />
           </div>
 
@@ -212,79 +307,50 @@ export default function PixelAlbumBin({
               setSortBy(e.target.value as BinSort);
               setActiveIndex(0);
             }}
-            className="px-2 py-1 text-sm cursor-pointer focus:outline-none"
-            style={{
-              fontFamily: '"VT323", monospace',
-              backgroundColor: t.badgeBg,
-              border: `2px solid ${t.shellBorder}`,
-              color: t.textMain,
-            }}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] border border-white/10 text-white/80 cursor-pointer focus:outline-none"
           >
-            <option value="rating">SORT: RATING</option>
-            <option value="year">SORT: YEAR</option>
-            <option value="alpha">SORT: A → Z</option>
+            <option value="rating" className="bg-[#16161d]">
+              Sort: Rating
+            </option>
+            <option value="year" className="bg-[#16161d]">
+              Sort: Year
+            </option>
+            <option value="alpha" className="bg-[#16161d]">
+              Sort: A → Z
+            </option>
           </select>
 
           <select
             value={binTheme}
             onChange={(e) => onChangeBinTheme(e.target.value as BinTheme)}
-            aria-label="Pixel theme"
-            className="px-2 py-1 text-sm cursor-pointer focus:outline-none"
-            style={{
-              fontFamily: '"VT323", monospace',
-              backgroundColor: t.badgeBg,
-              border: `2px solid ${t.shellBorder}`,
-              color: t.textMain,
-            }}
+            aria-label="Turntable and crate palette"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/[0.05] border border-white/10 text-white/80 cursor-pointer focus:outline-none"
           >
             {BIN_THEMES.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                THEME: {opt.label}
+              <option key={opt.id} value={opt.id} className="bg-[#16161d]">
+                {opt.label}
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            title={binDarkMode ? 'Switch to Light Pastel Mode' : 'Switch to Dark Mode'}
-            className="flex items-center gap-1 px-2.5 py-1 text-sm font-bold cursor-pointer transition-transform active:translate-y-0.5"
-            style={{
-              fontFamily: '"VT323", monospace',
-              backgroundColor: t.btnBg,
-              color: t.textMain,
-              border: `2px solid ${t.shellBorder}`,
-              boxShadow: pixelShadow(t.shellBorder, 2),
-            }}
-          >
-            {binDarkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            {binDarkMode ? 'LIGHT' : 'DARK'}
-          </button>
         </div>
       </div>
 
-      {/* ── Main 3D Angled Pixel-Art Crate Stage ── */}
+      {/* ── Main 3D Angled Crate Stage ── */}
       {binAlbums.length === 0 ? (
-        <div
-          className="py-14 text-center border-4 border-dashed"
-          style={{ borderColor: t.shellBorder, backgroundColor: t.badgeBg }}
-        >
-          <Sparkles className="w-8 h-8 mx-auto mb-2 opacity-60" />
-          <p className="text-xs" style={{ fontFamily: '"Press Start 2P", monospace' }}>
-            BIN IS EMPTY!
-          </p>
-          <p
-            className="text-lg mt-2"
-            style={{ fontFamily: '"VT323", monospace', color: t.textMuted }}
-          >
-            {search ? 'No matching records found.' : 'Add some albums to start flipping through your crate.'}
+        <div className="py-12 text-center rounded-xl border border-dashed border-white/15 bg-black/20">
+          <Sparkles className="w-7 h-7 mx-auto mb-2 text-white/30" />
+          <p className="text-sm font-semibold text-white/75">Crate is empty</p>
+          <p className="text-xs text-white/45 mt-1">
+            {search
+              ? 'No matching records found.'
+              : 'Add some albums to start flipping through your crate.'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Left/Center: 3D Angled Isometric Pixel-Art Crate */}
+          {/* Left/Center: Unified 3D Isometric Pixel Crate + Records Inside */}
           <div
-            className="lg:col-span-7 relative flex flex-col items-center pt-12 pb-3 select-none"
+            className="lg:col-span-7 relative flex flex-col items-center pt-4 pb-2 select-none"
             onWheel={handleWheel}
             tabIndex={0}
             onKeyDown={(e) => {
@@ -297,117 +363,41 @@ export default function PixelAlbumBin({
               }
             }}
           >
-            {/* ── FLOATING RATING BADGE ABOVE THE BIN ── */}
-            {activeAlbum && (
-              <div
-                key={`rating-${activeKey}`}
-                className="pixel-float-bob relative z-40 mb-2 flex items-center gap-2.5 px-3.5 py-2"
-                style={{
-                  backgroundColor: t.badgeBg,
-                  border: `3px solid ${t.shellBorder}`,
-                  boxShadow: pixelShadow(t.shellBorder, 4),
-                }}
-              >
-                <div
-                  className="px-2 py-1 text-xs leading-none"
-                  style={{
-                    fontFamily: '"Press Start 2P", monospace',
-                    backgroundColor: t.accent,
-                    color: t.accentText,
-                    border: `2px solid ${t.shellBorder}`,
-                  }}
-                >
-                  {activeAlbum.Rating.toFixed(1)}
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-0.5 text-sm leading-none">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          color: i < filledStars ? t.starColor : t.textMuted,
-                          opacity: i < filledStars ? 1 : 0.3,
-                        }}
-                      >
-                        ★
-                      </span>
-                    ))}
-                  </div>
-                  <span
-                    className="text-xs leading-none mt-1 tracking-wider"
-                    style={{
-                      fontFamily: '"Press Start 2P", monospace',
-                      fontSize: '8px',
-                      color: t.textMuted,
-                    }}
-                  >
-                    {ratingTierLabel(activeAlbum.Rating)}
-                  </span>
-                </div>
-                <div
-                  className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45"
-                  style={{
-                    backgroundColor: t.badgeBg,
-                    borderRight: `3px solid ${t.shellBorder}`,
-                    borderBottom: `3px solid ${t.shellBorder}`,
-                  }}
-                />
-              </div>
-            )}
-
-            {/* ── 3D Isometric Angled Pixel Crate Container ── */}
+            {/* Unified Crate Container (aspect 110:84 matches SVG pixel grid) */}
             <div
-              className="relative w-full max-w-[390px] h-[286px] flex items-end justify-center"
-              style={{ perspective: '1050px' }}
+              className="relative w-full max-w-[380px] aspect-[110/84]"
+              style={{ perspective: '950px' }}
             >
-              {/* Back-angled 3D pixel crate shell (SVG for crisp 3D angled side walls + shadow) */}
+              {/* Layer 1: Crate Back & Inner Walls */}
               <svg
-                viewBox="0 0 200 130"
-                className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[360px] h-[234px] pointer-events-none"
+                viewBox="0 0 110 84"
+                className="absolute inset-0 w-full h-full z-10 pointer-events-none"
                 shapeRendering="crispEdges"
                 style={{ imageRendering: 'pixelated' }}
               >
-                {/* Hard pixel ground shadow */}
-                <polygon
-                  points="14,118 172,126 196,104 184,96 24,108"
-                  fill="rgba(0,0,0,0.42)"
-                />
-                {/* Crate back wall */}
-                <polygon
-                  points="36,22 174,16 174,94 36,100"
-                  fill={t.crateInner}
-                  stroke={t.shellBorder}
-                  strokeWidth="2.5"
-                />
-                {/* Left angled inner side wall */}
-                <polygon
-                  points="18,46 36,22 36,100 18,116"
-                  fill={t.crateLip}
-                  stroke={t.shellBorder}
-                  strokeWidth="2.5"
-                />
-                {/* Right angled outer side wall */}
-                <polygon
-                  points="162,42 174,16 174,94 162,116"
-                  fill={t.crateLip}
-                  stroke={t.shellBorder}
-                  strokeWidth="2.5"
-                />
-                {/* Slats on right angled wall */}
-                <line x1="164" y1="64" x2="173" y2="42" stroke={t.shellBorder} strokeWidth="1.5" />
-                <line x1="164" y1="86" x2="173" y2="66" stroke={t.shellBorder} strokeWidth="1.5" />
+                {backRuns.map((r, i) => (
+                  <rect
+                    key={i}
+                    x={r.x}
+                    y={r.y}
+                    width={r.w}
+                    height={1}
+                    fill={r.color}
+                  />
+                ))}
               </svg>
 
-              {/* Stacked 3D Records inside the angled crate */}
+              {/* Layer 2: Stacked 3D Record Sleeves Inside Crate Cavity */}
               <div
-                className="relative w-[192px] h-[192px] mb-11"
+                className="absolute left-[18%] top-[16%] w-[48%] aspect-square z-20"
                 style={{ transformStyle: 'preserve-3d' }}
               >
                 {visibleSlice.map(({ album, index, offset }) => {
                   const key = getAlbumKey(album);
-                  const hasCover = album.CoverArt && album.CoverArt !== 'Not Found';
+                  const hasCover =
+                    album.CoverArt && album.CoverArt !== 'Not Found';
                   const isActive = offset === 0;
-                  const isFlippedPast = offset < 0;
+                  const isPast = offset < 0;
                   const isLaunching = launchingKey === key;
                   const isSpinningNow = currentlyPlayingKey === key;
 
@@ -416,26 +406,31 @@ export default function PixelAlbumBin({
                   let zIdx: number;
 
                   if (isLaunching) {
-                    transform = 'translateZ(72px) translateY(-44px) rotateY(-8deg) rotateX(2deg) scale(1.06)';
-                    zIdx = 90;
+                    transform =
+                      'translateX(-4px) translateY(-28px) translateZ(26px) rotateY(-8deg) scale(1.04)';
+                    zIdx = 40;
                   } else if (isActive) {
-                    transform = 'translateZ(40px) translateY(-10px) rotateY(-8deg) rotateX(-4deg)';
-                    zIdx = 50;
-                  } else if (isFlippedPast) {
-                    const abs = Math.abs(offset);
-                    transform = `translateZ(${64 + abs * 14}px) translateY(${44 + abs * 10}px) rotateY(-8deg) rotateX(-66deg)`;
-                    opacity = abs === 1 ? 0.88 : 0.45;
-                    zIdx = 55 + abs;
+                    transform =
+                      'translateX(0px) translateY(0px) translateZ(14px) rotateY(-8deg)';
+                    zIdx = 30;
+                  } else if (isPast) {
+                    // Slide cleanly forward-left & fade out so active cover is never blocked
+                    transform =
+                      'translateX(-34px) translateY(10px) translateZ(24px) rotateY(-22deg)';
+                    opacity = 0;
+                    zIdx = 35;
                   } else {
-                    transform = `translateZ(${-offset * 32}px) translateY(${-offset * 14}px) translateX(${offset * 5}px) rotateY(-8deg) rotateX(-16deg)`;
-                    opacity = Math.max(0.4, 1 - offset * 0.13);
-                    zIdx = 30 - offset;
+                    // Stack neatly back-right along the crate's isometric depth axis
+                    transform = `translateX(${offset * 16}px) translateY(${-offset * 11}px) translateZ(${14 - offset * 20}px) rotateY(-8deg)`;
+                    opacity = Math.max(0.45, 1 - offset * 0.16);
+                    zIdx = 25 - offset;
                   }
 
                   return (
                     <div
                       key={key}
                       onClick={() => {
+                        if (isPast) return;
                         if (!isActive) {
                           setActiveIndex(index);
                         } else {
@@ -446,40 +441,58 @@ export default function PixelAlbumBin({
                         transform,
                         opacity,
                         zIndex: zIdx,
+                        pointerEvents: isPast ? 'none' : 'auto',
                         transition:
-                          'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease',
-                        border: `3px solid ${t.shellBorder}`,
+                          'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease',
+                        border: `3px solid ${palette.outline}`,
                         boxShadow: isActive
-                          ? `0 14px 28px rgba(0,0,0,0.45), 0 0 0 3px ${t.accent}`
-                          : '0 6px 14px rgba(0,0,0,0.4)',
+                          ? `0 10px 22px rgba(0,0,0,0.55), 0 0 0 2px var(--accent-primary)`
+                          : '0 4px 10px rgba(0,0,0,0.45)',
                       }}
-                      className="absolute inset-0 bg-zinc-900 cursor-pointer overflow-visible group"
+                      className="absolute inset-0 bg-zinc-900 cursor-pointer overflow-visible"
                       title={
                         isActive
-                          ? `Click to spin "${String(album.Album)}" on turntable`
+                          ? `Click to spin "${String(album.Album)}"`
                           : `Flip to ${String(album.Album)}`
                       }
                     >
-                      {/* Vinyl disc peeking & launching out of the sleeve when selected! */}
+                      {/* Peeking vinyl edge on active record */}
+                      {isActive && !isLaunching && (
+                        <div
+                          className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 w-[78%] h-4 rounded-t-full -z-10"
+                          style={{
+                            background:
+                              'repeating-radial-gradient(circle at 50% 100%, #1a1a22 0px, #1a1a22 3px, #2b2b38 4px, #111116 6px)',
+                            border: `2px solid ${palette.outline}`,
+                          }}
+                        />
+                      )}
+
+                      {/* Vinyl disc launching upward toward turntable on selection */}
                       <AnimatePresence>
                         {isLaunching && (
                           <motion.div
                             initial={{ y: 8, opacity: 1, scale: 0.92 }}
-                            animate={{ y: -115, opacity: 0, scale: 0.85, rotate: 90 }}
+                            animate={{
+                              y: -115,
+                              opacity: 0,
+                              scale: 0.85,
+                              rotate: 90,
+                            }}
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.48, ease: 'easeOut' }}
-                            className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-6 w-[148px] h-[148px] rounded-full -z-10 flex items-center justify-center"
+                            className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-6 w-[84%] aspect-square rounded-full -z-10 flex items-center justify-center"
                             style={{
                               background:
-                                'repeating-radial-gradient(circle, #18181f 0px, #18181f 3px, #2b2b36 4px, #111116 6px)',
-                              border: `3px solid ${t.shellBorder}`,
+                                'repeating-radial-gradient(circle, #181820 0px, #181820 3px, #2b2b36 4px, #111116 6px)',
+                              border: `3px solid ${palette.outline}`,
                             }}
                           >
                             <div
-                              className="w-12 h-12 rounded-full"
+                              className="w-1/3 h-1/3 rounded-full"
                               style={{
-                                backgroundColor: t.accent,
-                                border: `2px solid ${t.shellBorder}`,
+                                backgroundColor: 'var(--accent-primary)',
+                                border: `2px solid ${palette.outline}`,
                               }}
                             />
                           </motion.div>
@@ -501,19 +514,15 @@ export default function PixelAlbumBin({
                           </div>
                         )}
 
-                        <div className="absolute top-0 left-0 right-0 h-1.5 bg-white/25" />
+                        <div className="absolute top-0 left-0 right-0 h-1 bg-white/25" />
 
                         {isSpinningNow && (
                           <div
-                            className="absolute top-2 left-2 px-1.5 py-0.5 text-[7px] flex items-center gap-1"
-                            style={{
-                              fontFamily: '"Press Start 2P", monospace',
-                              backgroundColor: t.accent,
-                              color: t.accentText,
-                              border: `2px solid ${t.shellBorder}`,
-                            }}
+                            className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 text-white shadow"
+                            style={{ backgroundColor: 'var(--accent-primary)' }}
                           >
-                            <Disc3 className="w-2.5 h-2.5 animate-spin" /> SPINNING
+                            <Disc3 className="w-2.5 h-2.5 animate-spin" />
+                            Spinning
                           </div>
                         )}
                       </div>
@@ -522,137 +531,137 @@ export default function PixelAlbumBin({
                 })}
               </div>
 
-              {/* 3D Pixel Crate Front Wall */}
-              <div
-                className="absolute bottom-1 w-[312px] h-[72px] z-[70] flex flex-col items-center justify-center pointer-events-none"
-                style={{
-                  backgroundColor: t.crateFront,
-                  border: `4px solid ${t.shellBorder}`,
-                  boxShadow: pixelShadow(t.shellBorder, 5),
-                }}
+              {/* Layer 3: Crate Front & Right Slatted Walls (overlaps bottom of records) */}
+              <svg
+                viewBox="0 0 110 84"
+                className="absolute inset-0 w-full h-full z-30 pointer-events-none"
+                shapeRendering="crispEdges"
+                style={{ imageRendering: 'pixelated' }}
               >
-                {/* Top pixel lip */}
-                <div
-                  className="absolute top-0 left-0 right-0 h-3 border-b-4"
-                  style={{ backgroundColor: t.crateLip, borderColor: t.shellBorder }}
-                />
-                {/* Crate horizontal wood/arcade slat groove */}
-                <div
-                  className="absolute top-7 left-2 right-2 h-0.5 opacity-40"
-                  style={{ backgroundColor: t.shellBorder }}
-                />
-                {/* Corner pixel brackets */}
-                <div
-                  className="absolute bottom-0 left-0 w-3 h-3 border-t-2 border-r-2"
-                  style={{ backgroundColor: '#d4d4d8', borderColor: t.shellBorder }}
-                />
-                <div
-                  className="absolute bottom-0 right-0 w-3 h-3 border-t-2 border-l-2"
-                  style={{ backgroundColor: '#d4d4d8', borderColor: t.shellBorder }}
-                />
-
-                <div
-                  className="relative z-10 mt-2 px-4 py-1"
-                  style={{
-                    backgroundColor: t.badgeBg,
-                    border: `2px solid ${t.shellBorder}`,
-                    fontFamily: '"Press Start 2P", monospace',
-                    fontSize: '9px',
-                    color: t.textMain,
-                  }}
-                >
-                  {safeIndex + 1} / {binAlbums.length}
-                </div>
-              </div>
+                {frontRuns.map((r, i) => (
+                  <rect
+                    key={i}
+                    x={r.x}
+                    y={r.y}
+                    width={r.w}
+                    height={1}
+                    fill={r.color}
+                  />
+                ))}
+              </svg>
             </div>
 
-            {/* ── Prev / Next Pixel Controls ── */}
-            <div className="mt-4 flex items-center gap-3">
+            {/* Crate Flip Controls */}
+            <div className="mt-2 flex items-center gap-3">
               <button
                 type="button"
                 onClick={stepPrev}
                 disabled={safeIndex <= 0}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-[10px] disabled:opacity-40 cursor-pointer transition-transform active:translate-y-0.5"
-                style={{
-                  fontFamily: '"Press Start 2P", monospace',
-                  backgroundColor: t.btnBg,
-                  border: `3px solid ${t.shellBorder}`,
-                  boxShadow: pixelShadow(t.shellBorder, 3),
-                  color: t.textMain,
-                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white/85 disabled:opacity-35 cursor-pointer transition-colors"
               >
-                <ChevronLeft className="w-4 h-4" /> PREV
+                <ChevronLeft className="w-3.5 h-3.5" /> Prev
               </button>
+
+              <span className="text-xs font-semibold text-white/55 tabular-nums px-1">
+                {safeIndex + 1} / {binAlbums.length}
+              </span>
 
               <button
                 type="button"
                 onClick={stepNext}
                 disabled={safeIndex >= binAlbums.length - 1}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-[10px] disabled:opacity-40 cursor-pointer transition-transform active:translate-y-0.5"
-                style={{
-                  fontFamily: '"Press Start 2P", monospace',
-                  backgroundColor: t.btnBg,
-                  border: `3px solid ${t.shellBorder}`,
-                  boxShadow: pixelShadow(t.shellBorder, 3),
-                  color: t.textMain,
-                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white/85 disabled:opacity-35 cursor-pointer transition-colors"
               >
-                NEXT <ChevronRight className="w-4 h-4" />
+                Next <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Right: Active Record Info & Play Action Plaque */}
+          {/* Right: Sleek Active Record Plaque */}
           {activeAlbum && (
-            <div
-              className="lg:col-span-5 p-4 space-y-4"
-              style={{
-                backgroundColor: t.badgeBg,
-                border: `4px solid ${t.shellBorder}`,
-                boxShadow: pixelShadow(t.shellBorder, 4),
-              }}
-            >
+            <div className="lg:col-span-5 rounded-xl bg-white/[0.04] border border-white/10 p-4 sm:p-5 space-y-4">
               <div>
-                <span
-                  className="inline-block px-2 py-0.5 text-[9px] mb-2"
-                  style={{
-                    fontFamily: '"Press Start 2P", monospace',
-                    backgroundColor: activeIsSpinning ? t.accent : t.crateFront,
-                    border: `2px solid ${t.shellBorder}`,
-                    color: activeIsSpinning ? t.accentText : t.textMain,
-                  }}
-                >
-                  {activeIsSpinning ? 'SPINNING ON PLAYER' : 'NOW BROWSING'}
-                </span>
-                <h3
-                  className="text-2xl sm:text-3xl font-bold leading-tight break-words"
-                  style={{ fontFamily: '"VT323", monospace', color: t.textMain }}
-                >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      activeIsSpinning
+                        ? 'text-white'
+                        : 'bg-white/10 text-white/75'
+                    }`}
+                    style={
+                      activeIsSpinning
+                        ? { backgroundColor: 'var(--accent-primary)' }
+                        : undefined
+                    }
+                  >
+                    {activeIsSpinning ? (
+                      <>
+                        <Disc3 className="w-2.5 h-2.5 animate-spin" />
+                        Spinning on Player
+                      </>
+                    ) : (
+                      'Selected in Crate'
+                    )}
+                  </span>
+
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-0.5 text-xs">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className="w-3 h-3"
+                          style={{
+                            color:
+                              i < filledStars
+                                ? 'var(--accent-primary)'
+                                : 'rgba(255,255,255,0.2)',
+                            fill:
+                              i < filledStars
+                                ? 'var(--accent-primary)'
+                                : 'transparent',
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-xs font-bold text-white">
+                      {activeAlbum.Rating.toFixed(1)}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/45">
+                      · {ratingTierLabel(activeAlbum.Rating)}
+                    </span>
+                  </div>
+                </div>
+
+                <h4 className="text-lg sm:text-xl font-bold text-white leading-snug break-words">
                   {String(activeAlbum.Album)}
-                </h3>
-                <p
-                  className="text-xl leading-tight"
-                  style={{ fontFamily: '"VT323", monospace', color: t.textMuted }}
-                >
-                  by {activeAlbum.Artist}
+                </h4>
+                <p className="text-sm text-white/55 mt-0.5">
+                  {activeAlbum.Artist}
                 </p>
               </div>
 
-              <div
-                className="grid grid-cols-3 gap-2 py-2 border-y-2 text-center"
-                style={{ borderColor: t.shellBorder, fontFamily: '"VT323", monospace' }}
-              >
+              <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-white/10 text-center">
                 <div>
-                  <div className="text-xs opacity-60">YEAR</div>
-                  <div className="text-lg font-bold">{activeAlbum['Release Year']}</div>
+                  <div className="text-[10px] uppercase tracking-wider text-white/40 font-semibold">
+                    Year
+                  </div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {activeAlbum['Release Year']}
+                  </div>
                 </div>
                 <div>
-                  <div className="text-xs opacity-60">LENGTH</div>
-                  <div className="text-lg font-bold">{activeAlbum.Length || '—'}</div>
+                  <div className="text-[10px] uppercase tracking-wider text-white/40 font-semibold">
+                    Length
+                  </div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {activeAlbum.Length || '—'}
+                  </div>
                 </div>
                 <div>
-                  <div className="text-xs opacity-60">GENRE</div>
-                  <div className="text-lg font-bold truncate px-1">
+                  <div className="text-[10px] uppercase tracking-wider text-white/40 font-semibold">
+                    Genre
+                  </div>
+                  <div className="text-sm font-bold text-white mt-0.5 truncate px-1">
                     {activeAlbum.Genre?.split(',')[0]?.trim() || '—'}
                   </div>
                 </div>
@@ -662,32 +671,19 @@ export default function PixelAlbumBin({
                 <button
                   type="button"
                   onClick={() => triggerPlayRecord(activeAlbum)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-[10px] cursor-pointer transition-transform active:translate-y-0.5"
-                  style={{
-                    fontFamily: '"Press Start 2P", monospace',
-                    backgroundColor: t.accent,
-                    color: t.accentText,
-                    border: `3px solid ${t.shellBorder}`,
-                    boxShadow: pixelShadow(t.shellBorder, 3),
-                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer transition-transform active:scale-[0.98]"
+                  style={{ backgroundColor: 'var(--accent-primary)' }}
                 >
-                  <Play className="w-3.5 h-3.5" />
-                  {activeIsSpinning ? 'REPLAY' : 'PLAY RECORD'}
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  {activeIsSpinning ? 'Replay on Turntable' : 'Play on Turntable'}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => onInspectAlbum(activeAlbum)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2.5 text-[10px] cursor-pointer transition-transform active:translate-y-0.5"
-                  style={{
-                    fontFamily: '"Press Start 2P", monospace',
-                    backgroundColor: t.shellBg,
-                    color: t.textMain,
-                    border: `3px solid ${t.shellBorder}`,
-                    boxShadow: pixelShadow(t.shellBorder, 3),
-                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white/85 cursor-pointer transition-colors"
                 >
-                  <Eye className="w-3.5 h-3.5" /> INFO
+                  <Eye className="w-3.5 h-3.5" /> Details
                 </button>
               </div>
             </div>
