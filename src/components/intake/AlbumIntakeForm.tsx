@@ -422,7 +422,7 @@ export default function AlbumIntakeForm({
               <p className="text-white/50 mb-8 max-w-sm">
                 {isEditMode
                   ? 'Your changes have been saved. Heading back to your collection…'
-                  : 'Your album was successfully pushed to GitHub. The changes will be live shortly.'}
+                  : 'Your album has been saved to your collection.'}
               </p>
 
               {!isEditMode && (
