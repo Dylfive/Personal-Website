@@ -1020,8 +1020,18 @@ const MusicDashboard: React.FC<MusicDashboardProps> = ({ onAddAlbumClick, onEdit
           </p>
         </div>
 
-        {/* Theme controls */}
+        {/* Theme & Add controls */}
         <div className="flex items-center gap-2">
+          {user && (
+            <button
+              type="button"
+              onClick={onAddAlbumClick ?? (() => navigate('/add'))}
+              className="px-3.5 py-2 rounded-xl bg-[color:var(--accent-primary)] hover:opacity-90 text-xs font-bold text-white flex items-center gap-1.5 transition-all cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Add Album
+            </button>
+          )}
           <button
             onClick={() => setShowThemePicker(!showThemePicker)}
             title="Customize UI Color Theme"

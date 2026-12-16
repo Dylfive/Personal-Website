@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Star, Calendar, Music, Search,
   X, ArrowLeft, AlignLeft, Trophy, Palette, Loader2, SlidersHorizontal, RotateCcw,
-  LayoutGrid, FlaskConical,
+  LayoutGrid, FlaskConical, Plus,
 } from 'lucide-react';
 import { getUserAlbumsForProfile, getUserProfile } from '../lib/profileStore';
 import { supabase } from '../lib/supabase';
@@ -573,6 +573,17 @@ export default function UserWallPage() {
           <SlidersHorizontal className="w-3.5 h-3.5" />
           Customize
         </button>
+
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => navigate('/add')}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[color:var(--accent-primary)] text-white hover:opacity-90 transition-all duration-200 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Album
+          </button>
+        )}
         </div>
 
         {/* Collapsible Wall Customization Menu */}
