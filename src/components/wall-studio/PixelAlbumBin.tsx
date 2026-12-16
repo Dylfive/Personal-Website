@@ -58,99 +58,96 @@ function buildCrateLayers(p: StudioPixelPalette): {
   backRuns: PixelRun[];
   frontRuns: PixelRun[];
 } {
-  // Layer 1: Ground shadow + inner back & left walls (behind album sleeves)
-  const back = new PixelGrid(110, 84);
+  // Square-front, low-profile 3D elevated crate on a 116x96 integer pixel grid
+  // Front rim: (10,72)-(88,72), height 14px (72..86), depth offset (+14, -26)
+  const back = new PixelGrid(116, 96);
 
-  // Hard isometric shadow
+  // Hard ground shadow
   back.fillPoly(
     [
-      [14, 73],
-      [75, 81],
-      [105, 58],
-      [96, 52],
-      [74, 70],
-      [12, 68],
+      [12, 87],
+      [90, 87],
+      [108, 60],
+      [102, 58],
+      [88, 84],
+      [12, 84],
     ],
-    'rgba(0,0,0,0.44)'
+    'rgba(0,0,0,0.42)'
   );
 
-  // Inner back wall: (36,24) -> (96,30) -> (96,55) -> (36,49)
+  // Inner back wall: (24,46) -> (102,46) -> (102,60) -> (24,72)
   back.fillPoly(
     [
-      [36, 24],
-      [96, 30],
-      [96, 55],
-      [36, 49],
+      [24, 46],
+      [102, 46],
+      [102, 60],
+      [24, 72],
     ],
     p.crateInner
   );
-  // Inner left side wall: (14,48) -> (36,24) -> (36,49) -> (14,72)
+  // Inner left side wall: (10,72) -> (24,46) -> (24,72) -> (10,86)
   back.fillPoly(
     [
-      [14, 48],
-      [36, 24],
-      [36, 49],
-      [14, 72],
+      [10, 72],
+      [24, 46],
+      [24, 72],
+      [10, 86],
     ],
     p.crateSide
   );
   // Back top rim lip
   back.fillPoly(
     [
-      [34, 24],
-      [37, 21],
-      [97, 27],
-      [96, 30],
+      [23, 44],
+      [103, 44],
+      [102, 47],
+      [24, 47],
     ],
     p.crateLip
   );
-  back.line(34, 24, 37, 21, p.outline);
-  back.line(37, 21, 97, 27, p.outline);
-  back.line(14, 48, 36, 24, p.outline);
+  back.line(23, 43, 103, 43, p.outline);
+  back.line(10, 71, 23, 44, p.outline);
+  back.line(102, 44, 102, 47, p.outline);
 
-  // Layer 2: Front slatted wall + outer right side wall (in front of bottom of sleeves)
-  const front = new PixelGrid(110, 84);
+  // Layer 2: Low-profile horizontal front slatted wall + angled right side wall
+  const front = new PixelGrid(116, 96);
 
-  // Front crate wall: (14,48) -> (74,54) -> (74,78) -> (14,72)
+  // Front crate wall: (10,72) -> (88,72) -> (88,86) -> (10,86) (only 14px tall!)
   const frontPoly: [number, number][] = [
-    [14, 48],
-    [74, 54],
-    [74, 78],
-    [14, 72],
+    [10, 72],
+    [88, 72],
+    [88, 86],
+    [10, 86],
   ];
   front.fillPoly(frontPoly, p.crateFront);
   // Top lip highlight strip
-  front.fillPoly(
-    [
-      [14, 48],
-      [74, 54],
-      [74, 57],
-      [14, 51],
-    ],
-    p.crateLip
-  );
-  // Horizontal crate plank grooves
-  front.line(15, 57, 73, 63, p.outline);
-  front.line(15, 65, 73, 71, p.outline);
+  front.rect(11, 73, 76, 2, p.crateLip);
+  // Horizontal crate plank groove
+  front.line(11, 79, 87, 79, p.outline);
   front.outlinePoly(frontPoly, p.outline);
 
-  // Outer right wall: (74,54) -> (96,30) -> (96,55) -> (74,78)
+  // Outer right side wall: (88,72) -> (102,46) -> (102,60) -> (88,86)
   const sidePoly: [number, number][] = [
-    [74, 54],
-    [96, 30],
-    [96, 55],
-    [74, 78],
+    [88, 72],
+    [102, 46],
+    [102, 60],
+    [88, 86],
   ];
   front.fillPoly(sidePoly, p.crateSide);
-  // Side plank grooves matching front
-  front.line(75, 63, 95, 41, p.outline);
-  front.line(75, 71, 95, 49, p.outline);
+  // Side plank groove matching front
+  front.line(89, 79, 101, 54, p.outline);
   front.outlinePoly(sidePoly, p.outline);
 
-  // Corner pixel brackets
-  front.rect(13, 68, 4, 4, p.metal);
-  front.rect(71, 74, 4, 4, p.metal);
-  front.rect(93, 52, 4, 4, p.metalShade);
+  // Flush outlined corner brackets
+  // Front-left
+  front.rect(10, 81, 5, 5, p.outline);
+  front.rect(11, 82, 3, 3, p.metal);
+  // Front-right (3D wrapped)
+  front.rect(84, 81, 5, 5, p.outline);
+  front.rect(85, 82, 3, 3, p.metal);
+  // Back-right
+  front.rect(98, 56, 4, 4, p.outline);
+  front.rect(99, 57, 2, 2, p.metalShade);
 
   return { backRuns: back.toRuns(), frontRuns: front.toRuns() };
 }
@@ -363,14 +360,14 @@ export default function PixelAlbumBin({
               }
             }}
           >
-            {/* Unified Crate Container (aspect 110:84 matches SVG pixel grid) */}
+            {/* Unified Crate Container (aspect 116:96 matches SVG pixel grid) */}
             <div
-              className="relative w-full max-w-[380px] aspect-[110/84]"
+              className="relative w-full max-w-[390px] aspect-[116/96]"
               style={{ perspective: '950px' }}
             >
               {/* Layer 1: Crate Back & Inner Walls */}
               <svg
-                viewBox="0 0 110 84"
+                viewBox="0 0 116 96"
                 className="absolute inset-0 w-full h-full z-10 pointer-events-none"
                 shapeRendering="crispEdges"
                 style={{ imageRendering: 'pixelated' }}
@@ -387,9 +384,9 @@ export default function PixelAlbumBin({
                 ))}
               </svg>
 
-              {/* Layer 2: Stacked 3D Record Sleeves Inside Crate Cavity */}
+              {/* Layer 2: Square-Facing Record Sleeves Seated Inside Low-Profile Crate */}
               <div
-                className="absolute left-[18%] top-[16%] w-[48%] aspect-square z-20"
+                className="absolute left-[16.5%] top-[19.5%] w-[52%] aspect-square z-20"
                 style={{ transformStyle: 'preserve-3d' }}
               >
                 {visibleSlice.map(({ album, index, offset }) => {
@@ -407,22 +404,22 @@ export default function PixelAlbumBin({
 
                   if (isLaunching) {
                     transform =
-                      'translateX(-4px) translateY(-28px) translateZ(26px) rotateY(-8deg) scale(1.04)';
+                      'translateX(0px) translateY(-28px) translateZ(22px) scale(1.04)';
                     zIdx = 40;
                   } else if (isActive) {
                     transform =
-                      'translateX(0px) translateY(0px) translateZ(14px) rotateY(-8deg)';
+                      'translateX(0px) translateY(0px) translateZ(10px)';
                     zIdx = 30;
                   } else if (isPast) {
-                    // Slide cleanly forward-left & fade out so active cover is never blocked
+                    // Slide cleanly forward & fade out so active cover is never blocked
                     transform =
-                      'translateX(-34px) translateY(10px) translateZ(24px) rotateY(-22deg)';
+                      'translateX(-28px) translateY(12px) translateZ(20px)';
                     opacity = 0;
                     zIdx = 35;
                   } else {
-                    // Stack neatly back-right along the crate's isometric depth axis
-                    transform = `translateX(${offset * 16}px) translateY(${-offset * 11}px) translateZ(${14 - offset * 20}px) rotateY(-8deg)`;
-                    opacity = Math.max(0.45, 1 - offset * 0.16);
+                    // Step gently up-right matching the crate's (+14, -26) depth angle
+                    transform = `translateX(${offset * 12}px) translateY(${-offset * 18}px) translateZ(${10 - offset * 18}px) scale(${1 - offset * 0.025})`;
+                    opacity = Math.max(0.5, 1 - offset * 0.14);
                     zIdx = 25 - offset;
                   }
 
@@ -531,9 +528,9 @@ export default function PixelAlbumBin({
                 })}
               </div>
 
-              {/* Layer 3: Crate Front & Right Slatted Walls (overlaps bottom of records) */}
+              {/* Layer 3: Crate Front & Right Slatted Walls (overlaps only bottom ~11% of records) */}
               <svg
-                viewBox="0 0 110 84"
+                viewBox="0 0 116 96"
                 className="absolute inset-0 w-full h-full z-30 pointer-events-none"
                 shapeRendering="crispEdges"
                 style={{ imageRendering: 'pixelated' }}

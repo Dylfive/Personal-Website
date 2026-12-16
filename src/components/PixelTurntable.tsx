@@ -118,12 +118,11 @@ function buildTurntableRuns(p: StudioPixelPalette): PixelRun[] {
   }
   g.outlinePoly(lidInner, p.outline);
 
-  // Metallic lid corner brackets
-  g.rect(32, 5, 4, 4, p.metal);
-  g.rect(32, 5, 4, 1, p.outline);
-  g.rect(32, 8, 4, 1, p.outline);
-  g.rect(82, 17, 4, 4, p.metal);
-  g.rect(82, 17, 4, 1, p.outline);
+  // Flush outlined metallic lid corner brackets
+  g.rect(33, 5, 5, 5, p.outline);
+  g.rect(34, 6, 3, 3, p.metal);
+  g.rect(82, 17, 5, 5, p.outline);
+  g.rect(83, 18, 3, 3, p.metal);
 
   // 3. Suitcase base top deck: BackLeft(36,33) -> BackRight(86,46) -> FrontRight(62,61) -> FrontLeft(12,48)
   const deckPoly: [number, number][] = [
@@ -218,10 +217,18 @@ function buildTurntableRuns(p: StudioPixelPalette): PixelRun[] {
   g.line(67, 62, 81, 53, p.outline);
   g.line(67, 64, 81, 55, p.outline);
 
-  // Corner bumper brackets on base
-  g.rect(11, 54, 4, 4, p.metal);
-  g.rect(60, 66, 4, 4, p.metal);
-  g.rect(83, 52, 4, 4, p.metalShade);
+  // Flush 3D wrapped corner bumper brackets on base
+  // Bottom-left
+  g.rect(12, 53, 4, 4, p.outline);
+  g.rect(13, 54, 2, 2, p.metal);
+  // Front-center 3D wrapped L-bracket
+  g.rect(59, 65, 4, 5, p.outline);
+  g.rect(62, 64, 4, 5, p.outline);
+  g.rect(60, 66, 2, 3, p.metal);
+  g.rect(62, 65, 3, 3, p.metalShade);
+  // Bottom-right
+  g.rect(82, 51, 4, 4, p.outline);
+  g.rect(83, 52, 2, 2, p.metalShade);
 
   // 6. Control panel plate on right half of deck (clear of platter center (40,45))
   const ctrlPlate: [number, number][] = [
@@ -576,17 +583,17 @@ export default function PixelTurntable({
             <motion.div
               initial={false}
               animate={{
-                rotate: tonearmEngaged ? 76 : 46,
+                rotate: tonearmEngaged ? 80 : 46,
                 y: tonearmEngaged ? 1 : -1,
               }}
               transition={{ type: 'spring', stiffness: 160, damping: 16 }}
-              style={{ transformOrigin: '50% 13%' }}
-              className={`pointer-events-none absolute left-[70.83%] top-[56.5%] -translate-x-1/2 w-[7.5%] h-[28%] z-20 ${
+              style={{ transformOrigin: '50% 11%' }}
+              className={`pointer-events-none absolute left-[70.83%] top-[56.5%] -translate-x-1/2 w-[7.5%] h-[32%] z-20 ${
                 activelySpinning ? 'pixel-needle-bob' : ''
               }`}
             >
               <svg
-                viewBox="0 0 12 38"
+                viewBox="0 0 12 44"
                 className="w-full h-full"
                 shapeRendering="crispEdges"
                 style={{ imageRendering: 'pixelated' }}
@@ -596,15 +603,15 @@ export default function PixelTurntable({
                 <rect x="4" y="3" width="4" height="4" fill={palette.metal} />
                 <rect x="5" y="4" width="2" height="2" fill={palette.accent} />
                 {/* Tonearm shaft */}
-                <rect x="4" y="8" width="4" height="22" fill={palette.outline} />
-                <rect x="5" y="8" width="2" height="21" fill={palette.metal} />
+                <rect x="4" y="8" width="4" height="28" fill={palette.outline} />
+                <rect x="5" y="8" width="2" height="27" fill={palette.metal} />
                 {/* Cartridge headshell */}
-                <rect x="3" y="28" width="6" height="7" fill={palette.outline} />
-                <rect x="4" y="29" width="4" height="5" fill={palette.caseLight} />
+                <rect x="3" y="34" width="6" height="7" fill={palette.outline} />
+                <rect x="4" y="35" width="4" height="5" fill={palette.caseLight} />
                 {/* Stylus tip */}
                 <rect
                   x="5"
-                  y="32"
+                  y="38"
                   width="2"
                   height="2"
                   fill={tonearmEngaged ? '#4ade80' : '#a1a1aa'}
